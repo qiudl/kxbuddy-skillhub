@@ -22,4 +22,20 @@ class SlarkNamespaceProvisionConfigurationTest {
         assertThatThrownBy(() -> SlarkNamespaceProvisionSettings.from(bridge, " registry", "p".repeat(40))).isInstanceOf(IllegalArgumentException.class);
         assertThat(SlarkNamespaceProvisionSettings.from(bridge, "registry", "p".repeat(40)).toString()).doesNotContain("p".repeat(40));
     }
+    @Test void controlledActivationRequiresValidBuildProvenanceAtStartup() {
+        var bridge = new SlarkBridgeSettings("https://slark.example", "https://skills.example", "slark", "s".repeat(40), "c".repeat(40));
+        String validCommit = "a".repeat(40);
+        String validDigest = "sha256:" + "b".repeat(64);
+        assertThatThrownBy(() -> SlarkNamespaceProvisionSettings.from(bridge, "registry", "p".repeat(40), true, "", validDigest))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SlarkNamespaceProvisionSettings.from(bridge, "registry", "p".repeat(40), true, "not-a-sha", validDigest))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SlarkNamespaceProvisionSettings.from(bridge, "registry", "p".repeat(40), true, validCommit, "sha256:short"))
+                .isInstanceOf(IllegalArgumentException.class);
+        var enabled = SlarkNamespaceProvisionSettings.from(bridge, "registry", "p".repeat(40), true, validCommit, validDigest);
+        assertThat(enabled.controlledActivationEnabled()).isTrue();
+        assertThat(enabled.releaseCommit()).isEqualTo(validCommit);
+        assertThat(enabled.imageDigest()).isEqualTo(validDigest);
+        assertThat(enabled.toString()).doesNotContain("p".repeat(40));
+    }
 }

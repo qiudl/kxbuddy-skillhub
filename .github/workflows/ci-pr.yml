@@ -1,0 +1,81 @@
+# KXBuddy SkillHub PR CI (GitHub Actions)
+# Runs built-in skill validation, JDK 21 server unit & PG16 Testcontainers tests,
+# and Node 22 Web typecheck, lint, unit tests, and production build.
+
+name: KXBuddy SkillHub PR CI
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: kxbuddy-skillhub-pr-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pr-gate:
+    name: ci/pr-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate built-in Skill packages
+        run: bash scripts/tests/build-builtin-skills-test.sh
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: server/**/pom.xml
+
+      - name: Server unit & Slark PG16 governance tests
+        working-directory: server
+        env:
+          JDK_JAVA_OPTIONS: -XX:+EnableDynamicAgentLoading
+        run: |
+          chmod +x ./mvnw
+          ./mvnw test -B
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable Corepack & pnpm
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+        run: corepack enable
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        working-directory: web
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Web typecheck, lint, unit tests & build
+        working-directory: web
+        env:
+          CI: 'true'
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run test
+          pnpm run build

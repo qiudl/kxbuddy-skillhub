@@ -2,7 +2,9 @@ package com.iflytek.skillhub.domain.skill;
 
 import java.util.Optional;
 
-/** Live role eligibility for bound assets, independent of frozen state, scans and version state.
+/** Live 4-tier role eligibility for bound assets, independent of frozen state, scans and version state.
+ * Write operations (CREATE, SUBMIT, REVIEW) require the live tier maintainer role:
+ * personal=owner only, project/organization=owner|admin only, public=platformAdmin only.
  * Empty means a native namespace; a failure must never be converted to native-role fallback. */
 public interface SlarkAssetAuthorization {
     enum Operation { CREATE, SUBMIT, REVIEW, READ_REVIEW }

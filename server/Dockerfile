@@ -23,6 +23,8 @@ RUN ./mvnw package -DskipTests -B
 # The Noble variant publishes a linux/riscv64 image; the Alpine JRE currently
 # used by this project is limited to amd64 and arm64.
 FROM eclipse-temurin:21-jre-noble
+ARG RELEASE_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$RELEASE_COMMIT
 # Keep the Alpine image's numeric IDs so existing storage volumes remain writable.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends wget && \

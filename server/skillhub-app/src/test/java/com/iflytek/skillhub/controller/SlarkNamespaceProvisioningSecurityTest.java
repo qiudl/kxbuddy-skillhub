@@ -74,7 +74,7 @@ class SlarkNamespaceProvisioningSecurityTest {
     @Test void oversizeAdjacentPathsAndWrongMethodsCannotReachProvisioning() throws Exception {
         mvc.perform(post(PATH).header("Authorization", TOKEN).contentType("application/json").content("x".repeat(5000)))
                 .andExpect(status().isPayloadTooLarge());
-        for (String path : new String[]{PATH + "/extra", "/api/v1/internal/slark/namespaces"})
+        for (String path : new String[]{PATH + "/extra", "/api/v1/internal/slark/namespaces", "/api/v1/internal/slark/namespaces/transition"})
             mvc.perform(post(path).header("Authorization", TOKEN).contentType("application/json").content("{}"))
                     .andExpect(status().is4xxClientError());
         mvc.perform(get(PATH).header("Authorization", TOKEN)).andExpect(status().is4xxClientError());

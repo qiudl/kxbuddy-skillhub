@@ -1,0 +1,117 @@
+# KXBuddy SkillHub PR CI：独立私有仓 PR 门禁（Server Slark 治理单测 + Web 构建/类型检查 + Builtin Skills 校验）
+#
+# Runner：复用自托管 kxbuddy-build（Linux x86_64 + Docker），通过容器化 JDK 21 / Node 22 确保零宿主机环境漂移。
+
+name: KXBuddy SkillHub PR CI
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '要验证的分支 / Tag / Commit SHA（留空则验证当前提交）'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: kxbuddy-skillhub-pr-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  GITEA_REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+
+jobs:
+  pr-gate:
+    name: ci/pr-gate
+    runs-on: [kxbuddy-build]
+    timeout-minutes: 25
+    steps:
+      - name: Fetch exact commit from Gitea
+        env:
+          GITEA_DEPLOY_USER: ${{ secrets.KXBUDDY_REGISTRY_USER || 'x-access-token' }}
+          GITEA_DEPLOY_TOKEN: ${{ secrets.KXBUDDY_REGISTRY_TOKEN || github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          INPUT_REF: ${{ inputs.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -n "${GITEA_DEPLOY_USER}" || { echo "ERROR: secret KXBUDDY_REGISTRY_USER missing" >&2; exit 1; }
+          test -n "${GITEA_DEPLOY_TOKEN}" || { echo "ERROR: secret KXBUDDY_REGISTRY_TOKEN missing" >&2; exit 1; }
+
+          RUN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/kxbuddy-skillhub-ci-XXXXXX")"
+          chmod 700 "$RUN_TMP"
+          echo "RUN_TMP=$RUN_TMP" >> "$GITHUB_ENV"
+
+          cat > "${RUN_TMP}/askpass.sh" <<'EOF'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' "$GITEA_DEPLOY_USER" ;;
+            *) printf '%s\n' "$GITEA_DEPLOY_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "${RUN_TMP}/askpass.sh"
+          export GIT_ASKPASS="${RUN_TMP}/askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
+
+          CACHE_REPO="${HOME}/.cache/kxbuddy-ci/kxbuddy-skillhub.git"
+          mkdir -p "$(dirname "$CACHE_REPO")"
+          if [ ! -d "$CACHE_REPO" ]; then
+            git clone --mirror "$GITEA_REPO_URL" "$CACHE_REPO"
+          else
+            git --git-dir="$CACHE_REPO" remote set-url origin "$GITEA_REPO_URL"
+            git --git-dir="$CACHE_REPO" fetch --prune --tags origin "+refs/heads/*:refs/heads/*" "+refs/pull/*:refs/pull/*"
+          fi
+
+          TARGET_REF="${PR_HEAD_SHA}"
+          if [ -z "$TARGET_REF" ]; then TARGET_REF="${INPUT_REF}"; fi
+          if [ -z "$TARGET_REF" ]; then TARGET_REF="${EVENT_SHA}"; fi
+
+          WORK="${RUN_TMP}/src"
+          git clone --no-hardlinks "$CACHE_REPO" "$WORK"
+          git -C "$WORK" checkout --detach --force "$TARGET_REF"
+          echo "WORK_SRC=$WORK" >> "$GITHUB_ENV"
+          echo "Checked out $(git -C "$WORK" rev-parse HEAD)"
+
+      - name: Validate built-in Skill packages
+        run: |
+          set -euo pipefail
+          cd "$WORK_SRC"
+          bash scripts/tests/build-builtin-skills-test.sh
+
+      - name: Server unit & Slark PG16 governance tests (JDK 21 + Testcontainers)
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.cache/kxbuddy-ci/m2"
+          chmod +x "${WORK_SRC}/server/mvnw"
+          docker run --rm \
+            --network host \
+            -v "${WORK_SRC}/server:/workspace" \
+            -v "${HOME}/.cache/kxbuddy-ci/m2:/root/.m2" \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -w /workspace \
+            -e JDK_JAVA_OPTIONS="-XX:+EnableDynamicAgentLoading" \
+            eclipse-temurin:21-jdk-alpine \
+            sh -c "./mvnw test -B"
+
+      - name: Web typecheck, lint & unit tests (Node 22)
+        run: |
+          set -euo pipefail
+          mkdir -p "${HOME}/.cache/kxbuddy-ci/pnpm-store"
+          docker run --rm \
+            -v "${WORK_SRC}/web:/workspace" \
+            -v "${HOME}/.cache/kxbuddy-ci/pnpm-store:/pnpm/store" \
+            -w /workspace \
+            -e PNPM_HOME=/pnpm \
+            -e CI=true \
+            -e COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+            node:22-alpine \
+            sh -c "corepack enable && pnpm config set store-dir /pnpm/store && pnpm install --frozen-lockfile --registry=https://registry.npmmirror.com && pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build"
+
+      - name: Cleanup temporary workspace
+        if: always()
+        run: |
+          if [ -n "${RUN_TMP:-}" ] && [ -d "${RUN_TMP}" ]; then
+            rm -rf "${RUN_TMP}"
+          fi

@@ -1,0 +1,158 @@
+# KXBuddy SkillHub 镜像构建与发布：产出 kxbuddy-skillhub-server 与 kxbuddy-skillhub-web 并推送至 ACR
+#
+# 同步输出不可伪造的 RELEASE_COMMIT (40-hex SHA) 与 SERVER_IMAGE_DIGEST (sha256:...)，
+# 供 V70 受控命名空间激活审计表 (slark_namespace_transition) 使用。
+
+name: KXBuddy SkillHub Build & Push
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      push_images:
+        description: '是否推送镜像到 ACR (true/false)'
+        required: false
+        default: 'true'
+        type: string
+
+concurrency:
+  group: kxbuddy-skillhub-build-${{ github.event_name == 'push' && 'main' || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  ACR_NAMESPACE: kxbuddy
+  SERVER_IMAGE_NAME: kxbuddy-skillhub-server
+  WEB_IMAGE_NAME: kxbuddy-skillhub-web
+  GITEA_REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+
+jobs:
+  build:
+    name: build-and-push
+    runs-on: [kxbuddy-build]
+    timeout-minutes: 30
+    outputs:
+      release_commit: ${{ steps.source.outputs.release_commit }}
+      server_image_digest: ${{ steps.images.outputs.server_image_digest }}
+      web_image_digest: ${{ steps.images.outputs.web_image_digest }}
+    steps:
+      - name: Check prerequisites & prepare runtime paths
+        env:
+          GITEA_DEPLOY_USER: ${{ secrets.KXBUDDY_REGISTRY_USER || 'x-access-token' }}
+          GITEA_DEPLOY_TOKEN: ${{ secrets.KXBUDDY_REGISTRY_TOKEN || github.token }}
+          ACR_REGISTRY: ${{ secrets.KXBUDDY_ACR_REGISTRY }}
+          ACR_USER: ${{ secrets.KXBUDDY_ACR_USER }}
+          ACR_PASSWORD: ${{ secrets.KXBUDDY_ACR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          command -v docker >/dev/null || { echo "ERROR: docker not found" >&2; exit 1; }
+          command -v git >/dev/null || { echo "ERROR: git not found" >&2; exit 1; }
+          docker info >/dev/null || { echo "ERROR: docker daemon not running" >&2; exit 1; }
+
+          test -n "${GITEA_DEPLOY_USER}" || { echo "ERROR: secret KXBUDDY_REGISTRY_USER missing" >&2; exit 1; }
+          test -n "${GITEA_DEPLOY_TOKEN}" || { echo "ERROR: secret KXBUDDY_REGISTRY_TOKEN missing" >&2; exit 1; }
+          test -n "${ACR_REGISTRY}" || { echo "ERROR: secret KXBUDDY_ACR_REGISTRY missing" >&2; exit 1; }
+          test -n "${ACR_USER}" || { echo "ERROR: secret KXBUDDY_ACR_USER missing" >&2; exit 1; }
+          test -n "${ACR_PASSWORD}" || { echo "ERROR: secret KXBUDDY_ACR_PASSWORD missing" >&2; exit 1; }
+
+          RUN_TMP="$(mktemp -d "${TMPDIR:-/tmp}/kxbuddy-skillhub-build-XXXXXX")"
+          chmod 700 "$RUN_TMP"
+          mkdir -p "${RUN_TMP}/docker-config"
+          chmod 700 "${RUN_TMP}/docker-config"
+          if [ -d "${HOME}/.docker/cli-plugins" ]; then
+            ln -sfn "${HOME}/.docker/cli-plugins" "${RUN_TMP}/docker-config/cli-plugins"
+          fi
+          echo "RUN_TMP=$RUN_TMP" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=${RUN_TMP}/docker-config" >> "$GITHUB_ENV"
+          echo "DOCKER_BUILDKIT=1" >> "$GITHUB_ENV"
+          echo "SERVER_REPO=${ACR_REGISTRY}/${ACR_NAMESPACE}/${SERVER_IMAGE_NAME}" >> "$GITHUB_ENV"
+          echo "WEB_REPO=${ACR_REGISTRY}/${ACR_NAMESPACE}/${WEB_IMAGE_NAME}" >> "$GITHUB_ENV"
+
+          cat > "${RUN_TMP}/askpass.sh" <<'EOF'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' "$GITEA_DEPLOY_USER" ;;
+            *) printf '%s\n' "$GITEA_DEPLOY_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "${RUN_TMP}/askpass.sh"
+
+      - name: Fetch exact commit from Gitea
+        id: source
+        env:
+          GITEA_DEPLOY_USER: ${{ secrets.KXBUDDY_REGISTRY_USER || 'x-access-token' }}
+          GITEA_DEPLOY_TOKEN: ${{ secrets.KXBUDDY_REGISTRY_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          CACHE_REPO="${HOME}/.cache/kxbuddy-ci/kxbuddy-skillhub.git"
+          mkdir -p "$(dirname "$CACHE_REPO")"
+          export GIT_ASKPASS="${RUN_TMP}/askpass.sh"
+          export GIT_TERMINAL_PROMPT=0
+
+          if [ ! -d "$CACHE_REPO" ]; then
+            git clone --mirror "$GITEA_REPO_URL" "$CACHE_REPO"
+          else
+            git --git-dir="$CACHE_REPO" remote set-url origin "$GITEA_REPO_URL"
+            git --git-dir="$CACHE_REPO" fetch --prune --tags origin "+refs/heads/*:refs/heads/*"
+          fi
+
+          WORK="${RUN_TMP}/src"
+          git clone --no-hardlinks "$CACHE_REPO" "$WORK"
+          git -C "$WORK" checkout --detach --force "${{ github.sha }}"
+          RELEASE_COMMIT="$(git -C "$WORK" rev-parse HEAD)"
+          SHORT_SHA="$(git -C "$WORK" rev-parse --short=9 HEAD)"
+          echo "WORK_SRC=$WORK" >> "$GITHUB_ENV"
+          echo "RELEASE_COMMIT=$RELEASE_COMMIT" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+          echo "release_commit=$RELEASE_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "Building kxbuddy-skillhub commit ${RELEASE_COMMIT} (${SHORT_SHA})"
+
+      - name: Build and push server & web images
+        id: images
+        env:
+          ACR_REGISTRY: ${{ secrets.KXBUDDY_ACR_REGISTRY }}
+          ACR_USER: ${{ secrets.KXBUDDY_ACR_USER }}
+          ACR_PASSWORD: ${{ secrets.KXBUDDY_ACR_PASSWORD }}
+          PUSH_IMAGES: ${{ inputs.push_images || 'true' }}
+        run: |
+          set -euo pipefail
+          echo "$ACR_PASSWORD" | docker login "$ACR_REGISTRY" --username "$ACR_USER" --password-stdin
+
+          SERVER_TAG_SHA="${SERVER_REPO}:sha-${SHORT_SHA}"
+          SERVER_TAG_LATEST="${SERVER_REPO}:latest"
+          WEB_TAG_SHA="${WEB_REPO}:sha-${SHORT_SHA}"
+          WEB_TAG_LATEST="${WEB_REPO}:latest"
+
+          docker build \
+            --build-arg "RELEASE_COMMIT=${RELEASE_COMMIT}" \
+            -t "${SERVER_TAG_SHA}" \
+            -t "${SERVER_TAG_LATEST}" \
+            -f "${WORK_SRC}/server/Dockerfile" \
+            "${WORK_SRC}/server"
+
+          docker build \
+            -t "${WEB_TAG_SHA}" \
+            -t "${WEB_TAG_LATEST}" \
+            -f "${WORK_SRC}/web/Dockerfile" \
+            "${WORK_SRC}/web"
+
+          if [ "$PUSH_IMAGES" = "true" ]; then
+            docker push "${SERVER_TAG_SHA}"
+            docker push "${SERVER_TAG_LATEST}"
+            docker push "${WEB_TAG_SHA}"
+            docker push "${WEB_TAG_LATEST}"
+
+            SERVER_DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${SERVER_TAG_SHA}" | awk -F'@' '{print $2}')"
+            WEB_DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${WEB_TAG_SHA}" | awk -F'@' '{print $2}')"
+            echo "server_image_digest=${SERVER_DIGEST}" >> "$GITHUB_OUTPUT"
+            echo "web_image_digest=${WEB_DIGEST}" >> "$GITHUB_OUTPUT"
+            echo "Pushed server digest: ${SERVER_DIGEST}"
+            echo "Pushed web digest: ${WEB_DIGEST}"
+          fi
+
+      - name: Cleanup temporary workspace
+        if: always()
+        run: |
+          if [ -n "${RUN_TMP:-}" ] && [ -d "${RUN_TMP}" ]; then
+            rm -rf "${RUN_TMP}"
+          fi

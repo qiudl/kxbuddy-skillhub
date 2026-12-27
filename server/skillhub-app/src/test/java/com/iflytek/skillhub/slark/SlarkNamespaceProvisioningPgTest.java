@@ -240,6 +240,50 @@ class SlarkNamespaceProvisioningPgTest {
         assertThat(jdbc.queryForObject("SELECT operator_name FROM slark_namespace_transition", String.class)).isEqualTo("slark_activation_operator");
     }
 
+    @Test void repositoryTransitionExecutesAuditedCasAndReturnsAuthoritativeState() {
+        var binding = repository.provision(KEY, "slark");
+        long id = Long.parseLong(binding.namespaceId());
+        var req1 = java.util.UUID.randomUUID();
+        var activateCmd = new com.iflytek.skillhub.domain.namespace.SlarkNamespaceTransitionCommand(
+                KEY, id, KEY.namespaceSlug(), 0L, "ACTIVE", req1,
+                "a".repeat(40), "sha256:" + "b".repeat(64), "REQ-20261227-0022 activate");
+        var activated = repository.transition(activateCmd);
+        assertThat(activated.provisionState()).isEqualTo("ACTIVE");
+        assertThat(activated.revision()).isEqualTo(1L);
+        assertThat(activated.namespaceId()).isEqualTo(binding.namespaceId());
+
+        // Idempotent replay with same requestId returns current state without extra audit row.
+        assertThat(repository.transition(activateCmd)).isEqualTo(activated);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM slark_namespace_transition", Integer.class)).isEqualTo(1);
+
+        // Stale expectedRevision with new requestId throws DataIntegrityViolationException (409 conflict).
+        var staleCmd = new com.iflytek.skillhub.domain.namespace.SlarkNamespaceTransitionCommand(
+                KEY, id, KEY.namespaceSlug(), 0L, "PREPARED", java.util.UUID.randomUUID(),
+                "a".repeat(40), "sha256:" + "b".repeat(64), "stale freeze");
+        assertThatThrownBy(() -> repository.transition(staleCmd))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+
+        // Freeze back to PREPARED at revision 1 -> 2.
+        var freezeCmd = new com.iflytek.skillhub.domain.namespace.SlarkNamespaceTransitionCommand(
+                KEY, id, KEY.namespaceSlug(), 1L, "PREPARED", java.util.UUID.randomUUID(),
+                "a".repeat(40), "sha256:" + "b".repeat(64), "REQ-20261227-0022 emergency freeze");
+        var frozen = repository.transition(freezeCmd);
+        assertThat(frozen.provisionState()).isEqualTo("PREPARED");
+        assertThat(frozen.revision()).isEqualTo(2L);
+
+        // Delayed replay of original req1 must NOT reactivate and returns authoritative current state (PREPARED, rev 2).
+        var delayedReplay = repository.transition(activateCmd);
+        assertThat(delayedReplay.provisionState()).isEqualTo("PREPARED");
+        assertThat(delayedReplay.revision()).isEqualTo(2L);
+
+        // Missing namespace binding throws NoSuchElementException (404).
+        var missingCmd = new com.iflytek.skillhub.domain.namespace.SlarkNamespaceTransitionCommand(
+                KEY, 999999L, KEY.namespaceSlug(), 0L, "ACTIVE", java.util.UUID.randomUUID(),
+                "a".repeat(40), "sha256:" + "b".repeat(64), "missing binding");
+        assertThatThrownBy(() -> repository.transition(missingCmd))
+                .isInstanceOf(java.util.NoSuchElementException.class);
+    }
+
     private long transition(SlarkNamespaceKey key, long namespaceId, long revision, String target, String request) {
         return jdbc.queryForObject("SELECT slark_transition_namespace(?,?,?,?,?,?,?,?,?,?,?)", Long.class,
                 key.registryId(), key.scopeKind(), key.ownerId(), namespaceId, key.namespaceSlug(), revision,

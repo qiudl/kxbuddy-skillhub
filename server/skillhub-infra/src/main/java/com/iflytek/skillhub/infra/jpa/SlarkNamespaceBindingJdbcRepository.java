@@ -3,6 +3,9 @@ package com.iflytek.skillhub.infra.jpa;
 import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBinding;
 import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository;
 import com.iflytek.skillhub.domain.namespace.SlarkNamespaceKey;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceTransitionCommand;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceTransitionResult;
+import java.util.NoSuchElementException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -56,6 +59,45 @@ public class SlarkNamespaceBindingJdbcRepository implements SlarkNamespaceBindin
                     VALUES (?,?,?,?,?)
                     """, key.registryId(), key.scopeKind(), key.ownerId(), Long.valueOf(namespaceId), clientId);
             return new SlarkNamespaceBinding(key.registryId(), key.scopeKind(), key.ownerId(), namespaceId, slug, "PREPARED");
+        });
+    }
+
+    @Override public SlarkNamespaceTransitionResult transition(SlarkNamespaceTransitionCommand command) {
+        if (command == null) throw new IllegalArgumentException("Invalid transition command");
+        return transaction.execute(status -> {
+            jdbc.execute("SET LOCAL lock_timeout='2000ms'");
+            jdbc.execute("SET LOCAL statement_timeout='3000ms'");
+            Boolean exists = jdbc.queryForObject(
+                    "SELECT EXISTS(SELECT 1 FROM slark_namespace_binding WHERE namespace_id=?)",
+                    Boolean.class, command.namespaceId());
+            if (!Boolean.TRUE.equals(exists)) {
+                throw new NoSuchElementException("Slark namespace binding not found");
+            }
+            jdbc.queryForObject(
+                    "SELECT public.slark_transition_namespace(?,?,?,?,?,?,?,?,?,?,?)",
+                    Long.class,
+                    command.key().registryId(),
+                    command.key().scopeKind(),
+                    command.key().ownerId(),
+                    command.namespaceId(),
+                    command.namespaceSlug(),
+                    command.expectedRevision(),
+                    command.targetState(),
+                    command.requestId().toString(),
+                    command.releaseCommit(),
+                    command.imageDigest(),
+                    command.reason().trim());
+            var updated = jdbc.query("""
+                    SELECT b.registry_id,b.scope_kind,b.owner_id,b.namespace_id::text,n.slug,b.provision_state,b.revision
+                    FROM slark_namespace_binding b JOIN namespace n ON n.id=b.namespace_id WHERE b.namespace_id=?
+                    """, (row, index) -> new SlarkNamespaceTransitionResult(
+                    row.getString(1), row.getString(2), row.getString(3),
+                    row.getString(4), row.getString(5), row.getString(6), row.getLong(7)),
+                    command.namespaceId());
+            if (updated.isEmpty()) {
+                throw new NoSuchElementException("Slark namespace binding not found");
+            }
+            return updated.getFirst();
         });
     }
 }
