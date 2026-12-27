@@ -17,8 +17,17 @@ public class PromotionRequest {
     @Column(name = "source_version_id", nullable = false)
     private Long sourceVersionId;
 
+    @Column(name = "source_namespace_id", nullable = false)
+    private Long sourceNamespaceId;
+
+    @Column(name = "source_scope_kind", length = 32)
+    private String sourceScopeKind;
+
     @Column(name = "target_namespace_id", nullable = false)
     private Long targetNamespaceId;
+
+    @Column(name = "target_scope_kind", length = 32)
+    private String targetScopeKind;
 
     @Column(name = "target_skill_id")
     private Long targetSkillId;
@@ -57,8 +66,14 @@ public class PromotionRequest {
 
     public PromotionRequest(Long sourceSkillId, Long sourceVersionId,
                             Long targetNamespaceId, String submittedBy) {
+        this(sourceSkillId, sourceVersionId, null, targetNamespaceId, submittedBy);
+    }
+
+    public PromotionRequest(Long sourceSkillId, Long sourceVersionId,
+                            Long sourceNamespaceId, Long targetNamespaceId, String submittedBy) {
         this.sourceSkillId = sourceSkillId;
         this.sourceVersionId = sourceVersionId;
+        this.sourceNamespaceId = sourceNamespaceId;
         this.targetNamespaceId = targetNamespaceId;
         this.submittedBy = submittedBy;
     }
@@ -69,7 +84,19 @@ public class PromotionRequest {
 
     public Long getSourceVersionId() { return sourceVersionId; }
 
+    public Long getSourceNamespaceId() { return sourceNamespaceId; }
+
+    public void setSourceNamespaceId(Long sourceNamespaceId) { this.sourceNamespaceId = sourceNamespaceId; }
+
+    public String getSourceScopeKind() { return sourceScopeKind; }
+
+    public void setSourceScopeKind(String sourceScopeKind) { this.sourceScopeKind = sourceScopeKind; }
+
     public Long getTargetNamespaceId() { return targetNamespaceId; }
+
+    public String getTargetScopeKind() { return targetScopeKind; }
+
+    public void setTargetScopeKind(String targetScopeKind) { this.targetScopeKind = targetScopeKind; }
 
     public Long getTargetSkillId() { return targetSkillId; }
 

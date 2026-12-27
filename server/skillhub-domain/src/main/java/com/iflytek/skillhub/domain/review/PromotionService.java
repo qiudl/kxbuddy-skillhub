@@ -13,11 +13,18 @@ import com.iflytek.skillhub.domain.namespace.NamespaceRepository;
 import com.iflytek.skillhub.domain.namespace.NamespaceRole;
 import com.iflytek.skillhub.domain.namespace.NamespaceStatus;
 import com.iflytek.skillhub.domain.namespace.NamespaceType;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBinding;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository;
+import com.iflytek.skillhub.domain.security.ScannerType;
+import com.iflytek.skillhub.domain.security.SecurityAudit;
+import com.iflytek.skillhub.domain.security.SecurityAuditRepository;
+import com.iflytek.skillhub.domain.security.SecurityVerdict;
 import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
 import com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException;
 import com.iflytek.skillhub.domain.shared.exception.DomainNotFoundException;
 import com.iflytek.skillhub.domain.skill.*;
 import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -28,6 +35,7 @@ import java.time.Instant;
 import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -52,6 +60,9 @@ public class PromotionService {
     private final EntityManager entityManager;
     private final Clock clock;
     private final PromotionMutationGuard mutationGuard;
+    private final SlarkNamespaceBindingRepository slarkBindings;
+    private final SlarkAssetAuthorization slarkAuthorization;
+    private final SecurityAuditRepository securityAuditRepository;
 
     public PromotionService(PromotionRequestRepository promotionRequestRepository,
                             SkillRepository skillRepository,
@@ -64,6 +75,27 @@ public class PromotionService {
                             GovernanceNotificationService governanceNotificationService,
                             EntityManager entityManager,
                             Clock clock, PromotionMutationGuard mutationGuard) {
+        this(promotionRequestRepository, skillRepository, skillVersionRepository, skillFileRepository,
+                namespaceRepository, namespaceMemberRepository, permissionChecker, eventPublisher,
+                governanceNotificationService, entityManager, clock, mutationGuard, null, null, null);
+    }
+
+    @Autowired
+    public PromotionService(PromotionRequestRepository promotionRequestRepository,
+                            SkillRepository skillRepository,
+                            SkillVersionRepository skillVersionRepository,
+                            SkillFileRepository skillFileRepository,
+                            NamespaceRepository namespaceRepository,
+                            NamespaceMemberRepository namespaceMemberRepository,
+                            ReviewPermissionChecker permissionChecker,
+                            ApplicationEventPublisher eventPublisher,
+                            GovernanceNotificationService governanceNotificationService,
+                            EntityManager entityManager,
+                            Clock clock,
+                            PromotionMutationGuard mutationGuard,
+                            SlarkNamespaceBindingRepository slarkBindings,
+                            SlarkAssetAuthorization slarkAuthorization,
+                            SecurityAuditRepository securityAuditRepository) {
         this.promotionRequestRepository = promotionRequestRepository;
         this.skillRepository = skillRepository;
         this.skillVersionRepository = skillVersionRepository;
@@ -76,6 +108,9 @@ public class PromotionService {
         this.entityManager = entityManager;
         this.clock = clock;
         this.mutationGuard = mutationGuard;
+        this.slarkBindings = slarkBindings;
+        this.slarkAuthorization = slarkAuthorization;
+        this.securityAuditRepository = securityAuditRepository;
     }
 
     /**
@@ -105,55 +140,89 @@ public class PromotionService {
             throw new DomainBadRequestException("promotion.version_skill_mismatch", sourceVersionId, sourceSkillId);
         }
 
-        if (sourceVersion.getStatus() != SkillVersionStatus.PUBLISHED) {
-            throw new DomainBadRequestException("promotion.version_not_published", sourceVersionId);
-        }
-
         assertSkillActive(sourceSkill);
 
         Namespace sourceNamespace = namespaceRepository.findById(sourceSkill.getNamespaceId())
                 .orElseThrow(() -> new DomainNotFoundException("namespace.not_found", sourceSkill.getNamespaceId()));
         assertNamespaceActive(sourceNamespace);
 
-        boolean permitted = legacyAuth
-                ? permissionChecker.canSubmitPromotion(sourceSkill, userId, userNamespaceRoles)
-                : permissionChecker.canSubmitPromotion(sourceSkill, userId, userNamespaceRoles, platformRoles);
-        if (!permitted) {
-            throw new DomainForbiddenException("promotion.submit.no_permission");
+        boolean sourceBound = slarkBindings != null && slarkBindings.isBound(sourceNamespace.getId());
+        if (!sourceBound) {
+            if (sourceVersion.getStatus() != SkillVersionStatus.PUBLISHED) {
+                throw new DomainBadRequestException("promotion.version_not_published", sourceVersionId);
+            }
+            boolean permitted = legacyAuth
+                    ? permissionChecker.canSubmitPromotion(sourceSkill, userId, userNamespaceRoles)
+                    : permissionChecker.canSubmitPromotion(sourceSkill, userId, userNamespaceRoles, platformRoles);
+            if (!permitted) {
+                throw new DomainForbiddenException("promotion.submit.no_permission");
+            }
         }
-
-
 
         Namespace targetNamespace = namespaceRepository.findById(targetNamespaceId)
                 .orElseThrow(() -> new DomainNotFoundException("namespace.not_found", targetNamespaceId));
-        mutationGuard.submission(sourceSkill,sourceVersion,targetNamespace);
-        if (!sourceVersion.getSkillId().equals(sourceSkillId)
-                || sourceVersion.getStatus()!=SkillVersionStatus.PUBLISHED) {
-            throw new DomainBadRequestException("promotion.version_not_published",sourceVersionId);
+
+        boolean boundMode = isBoundPromotionPair(sourceNamespace.getId(), targetNamespace.getId());
+        SlarkAssetAuthorization.PromotionCheckResult slarkCheck = null;
+        if (boundMode) {
+            slarkCheck = requireSlarkPromotion(
+                    SlarkAssetAuthorization.PromotionAction.SUBMIT,
+                    sourceNamespace.getId(), targetNamespace.getId(), userId);
+            assertBoundSourceVersionEligible(sourceVersion, slarkCheck.sourceScopeKind());
+            requireSafeSecurityAudit(sourceVersion.getId());
+        }
+
+        mutationGuard.submission(sourceSkill, sourceVersion, targetNamespace);
+        if (!sourceVersion.getSkillId().equals(sourceSkillId)) {
+            throw new DomainBadRequestException("promotion.version_skill_mismatch", sourceVersionId, sourceSkillId);
         }
         assertSkillActive(sourceSkill);
         assertNamespaceActive(sourceNamespace);
-        if (!(legacyAuth ? permissionChecker.canSubmitPromotion(sourceSkill,userId,userNamespaceRoles)
-                : permissionChecker.canSubmitPromotion(sourceSkill,userId,userNamespaceRoles,platformRoles))) {
-            throw new DomainForbiddenException("promotion.submit.no_permission");
+        assertNamespaceActive(targetNamespace);
+
+        if (boundMode) {
+            slarkCheck = requireSlarkPromotion(
+                    SlarkAssetAuthorization.PromotionAction.SUBMIT,
+                    sourceNamespace.getId(), targetNamespace.getId(), userId);
+            assertBoundSourceVersionEligible(sourceVersion, slarkCheck.sourceScopeKind());
+            requireSafeSecurityAudit(sourceVersion.getId());
+        } else {
+            if (sourceVersion.getStatus() != SkillVersionStatus.PUBLISHED) {
+                throw new DomainBadRequestException("promotion.version_not_published", sourceVersionId);
+            }
+            if (!(legacyAuth ? permissionChecker.canSubmitPromotion(sourceSkill, userId, userNamespaceRoles)
+                    : permissionChecker.canSubmitPromotion(sourceSkill, userId, userNamespaceRoles, platformRoles))) {
+                throw new DomainForbiddenException("promotion.submit.no_permission");
+            }
+            if (targetNamespace.getType() != NamespaceType.GLOBAL) {
+                throw new DomainBadRequestException("promotion.target_not_global", targetNamespaceId);
+            }
         }
 
-        if (targetNamespace.getType() != NamespaceType.GLOBAL) {
-            throw new DomainBadRequestException("promotion.target_not_global", targetNamespaceId);
-        }
+        Optional<PromotionRequest> existingPending = boundMode
+                ? promotionRequestRepository.findBySourceSkillIdAndTargetNamespaceIdAndStatus(
+                        sourceSkillId, targetNamespaceId, ReviewTaskStatus.PENDING)
+                : promotionRequestRepository.findBySourceSkillIdAndStatus(sourceSkillId, ReviewTaskStatus.PENDING);
+        existingPending.ifPresent(existing -> {
+            throw new DomainBadRequestException("promotion.duplicate_pending", sourceVersionId);
+        });
 
-        promotionRequestRepository.findBySourceSkillIdAndStatus(sourceSkillId, ReviewTaskStatus.PENDING)
-                .ifPresent(existing -> {
-                    throw new DomainBadRequestException("promotion.duplicate_pending", sourceVersionId);
-                });
-        PromotionRequest request = new PromotionRequest(sourceSkillId, sourceVersionId, targetNamespaceId, userId);
-        promotionRequestRepository.findActiveInitialBySourceSkillId(sourceSkillId)
-                .ifPresent(initial -> {
-                    Skill target = requireActiveTarget(initial, sourceSkill, targetNamespaceId);
-                    assertTargetVersionAvailable(target.getId(), sourceVersion.getVersion());
-                    request.setRequestKind(PromotionRequestKind.UPDATE);
-                    request.setTargetSkillId(target.getId());
-                });
+        PromotionRequest request = new PromotionRequest(
+                sourceSkillId, sourceVersionId, sourceNamespace.getId(), targetNamespaceId, userId);
+        if (boundMode) {
+            request.setSourceScopeKind(slarkCheck.sourceScopeKind());
+            request.setTargetScopeKind(slarkCheck.targetScopeKind());
+        }
+        Optional<PromotionRequest> existingInitial = boundMode
+                ? promotionRequestRepository.findActiveInitialBySourceSkillIdAndTargetNamespaceId(
+                        sourceSkillId, targetNamespaceId)
+                : promotionRequestRepository.findActiveInitialBySourceSkillId(sourceSkillId);
+        existingInitial.ifPresent(initial -> {
+            Skill target = requireActiveTarget(initial, sourceSkill, targetNamespaceId);
+            assertTargetVersionAvailable(target.getId(), sourceVersion.getVersion());
+            request.setRequestKind(PromotionRequestKind.UPDATE);
+            request.setTargetSkillId(target.getId());
+        });
         PromotionRequest saved = promotionRequestRepository.save(request);
         eventPublisher.publishEvent(new PromotionSubmittedEvent(
                 saved.getId(), saved.getSourceSkillId(), saved.getSourceVersionId(),
@@ -185,20 +254,36 @@ public class PromotionService {
             throw new DomainBadRequestException("promotion.not_pending", promotionId);
         }
 
-        if (!permissionChecker.canReviewPromotion(request, reviewerId, platformRoles)) {
-            throw new DomainForbiddenException("promotion.no_permission");
+        boolean boundMode = false;
+        Long resolvedSourceNsId = null;
+        if (slarkBindings != null) {
+            resolvedSourceNsId = request.getSourceNamespaceId() != null
+                    ? request.getSourceNamespaceId()
+                    : skillRepository.findById(request.getSourceSkillId())
+                            .map(Skill::getNamespaceId)
+                            .orElseThrow(() -> new DomainNotFoundException("skill.not_found", request.getSourceSkillId()));
+            boundMode = isBoundPromotionPair(resolvedSourceNsId, request.getTargetNamespaceId());
         }
-
-        Skill sourceSkill = skillRepository.findById(request.getSourceSkillId())
-                .orElseThrow(() -> new DomainNotFoundException("skill.not_found", request.getSourceSkillId()));
-        Map<Long, NamespaceRole> submitterNamespaceRoles = namespaceMemberRepository
-                .findByNamespaceIdAndUserId(sourceSkill.getNamespaceId(), request.getSubmittedBy())
-                .map(NamespaceMember::getRole)
-                .map(role -> Map.of(sourceSkill.getNamespaceId(), role))
-                .orElseGet(Map::of);
-        if (!permissionChecker.canSubmitPromotion(sourceSkill, request.getSubmittedBy(),
-                submitterNamespaceRoles, submitterPlatformRoles)) {
-            throw new DomainForbiddenException("promotion.submit.no_permission");
+        SlarkAssetAuthorization.PromotionCheckResult slarkCheck = null;
+        if (boundMode) {
+            slarkCheck = requireSlarkPromotion(
+                    SlarkAssetAuthorization.PromotionAction.REVIEW,
+                    resolvedSourceNsId, request.getTargetNamespaceId(), reviewerId);
+        } else {
+            if (!permissionChecker.canReviewPromotion(request, reviewerId, platformRoles)) {
+                throw new DomainForbiddenException("promotion.no_permission");
+            }
+            Skill sourceSkill = skillRepository.findById(request.getSourceSkillId())
+                    .orElseThrow(() -> new DomainNotFoundException("skill.not_found", request.getSourceSkillId()));
+            Map<Long, NamespaceRole> submitterNamespaceRoles = namespaceMemberRepository
+                    .findByNamespaceIdAndUserId(sourceSkill.getNamespaceId(), request.getSubmittedBy())
+                    .map(NamespaceMember::getRole)
+                    .map(role -> Map.of(sourceSkill.getNamespaceId(), role))
+                    .orElseGet(Map::of);
+            if (!permissionChecker.canSubmitPromotion(sourceSkill, request.getSubmittedBy(),
+                    submitterNamespaceRoles, submitterPlatformRoles)) {
+                throw new DomainForbiddenException("promotion.submit.no_permission");
+            }
         }
 
         int updated = promotionRequestRepository.updateStatusWithVersion(
@@ -215,18 +300,36 @@ public class PromotionService {
         SkillVersion sourceVersion = skillVersionRepository.findById(approvedRequest.getSourceVersionId())
                 .orElseThrow(() -> new DomainNotFoundException("skill_version.not_found", approvedRequest.getSourceVersionId()));
 
-        if (!sourceVersion.getSkillId().equals(currentSourceSkill.getId())
-                || sourceVersion.getStatus() != SkillVersionStatus.PUBLISHED) {
-            throw new DomainBadRequestException("promotion.version_not_published", sourceVersion.getId());
+        SecurityAudit verifiedSourceScan = null;
+        if (boundMode) {
+            if (!sourceVersion.getSkillId().equals(currentSourceSkill.getId())) {
+                throw new DomainBadRequestException("promotion.version_skill_mismatch",
+                        sourceVersion.getId(), currentSourceSkill.getId());
+            }
+            assertBoundSourceVersionEligible(sourceVersion, slarkCheck.sourceScopeKind());
+            verifiedSourceScan = requireSafeSecurityAudit(sourceVersion.getId());
+        } else {
+            if (!sourceVersion.getSkillId().equals(currentSourceSkill.getId())
+                    || sourceVersion.getStatus() != SkillVersionStatus.PUBLISHED) {
+                throw new DomainBadRequestException("promotion.version_not_published", sourceVersion.getId());
+            }
         }
         assertSkillActive(currentSourceSkill);
         Namespace sourceNamespace = namespaceRepository.findById(currentSourceSkill.getNamespaceId())
                 .orElseThrow(() -> new DomainNotFoundException("namespace.not_found", currentSourceSkill.getNamespaceId()));
         assertNamespaceActive(sourceNamespace);
 
+        SkillVisibility targetVisibility = boundMode
+                ? targetVisibilityForScope(slarkCheck.targetScopeKind())
+                : SkillVisibility.PUBLIC;
+
         Skill targetSkill;
         if (approvedRequest.getRequestKind() == PromotionRequestKind.UPDATE) {
-            PromotionRequest initial = promotionRequestRepository.findActiveInitialBySourceSkillId(currentSourceSkill.getId())
+            Optional<PromotionRequest> initialOpt = boundMode
+                    ? promotionRequestRepository.findActiveInitialBySourceSkillIdAndTargetNamespaceId(
+                            currentSourceSkill.getId(), approvedRequest.getTargetNamespaceId())
+                    : promotionRequestRepository.findActiveInitialBySourceSkillId(currentSourceSkill.getId());
+            PromotionRequest initial = initialOpt
                     .orElseThrow(() -> new DomainBadRequestException("promotion.target_inactive", currentSourceSkill.getId()));
             targetSkill = requireActiveTarget(initial, currentSourceSkill, approvedRequest.getTargetNamespaceId());
             if (!targetSkill.getId().equals(approvedRequest.getTargetSkillId())) {
@@ -236,12 +339,16 @@ public class PromotionService {
             targetSkill.setDisplayName(currentSourceSkill.getDisplayName());
             targetSkill.setSummary(currentSourceSkill.getSummary());
         } else {
-            if (promotionRequestRepository.findActiveInitialBySourceSkillId(currentSourceSkill.getId()).isPresent()) {
+            Optional<PromotionRequest> activeInitial = boundMode
+                    ? promotionRequestRepository.findActiveInitialBySourceSkillIdAndTargetNamespaceId(
+                            currentSourceSkill.getId(), approvedRequest.getTargetNamespaceId())
+                    : promotionRequestRepository.findActiveInitialBySourceSkillId(currentSourceSkill.getId());
+            if (activeInitial.isPresent()) {
                 throw new DomainBadRequestException("promotion.already_promoted", currentSourceSkill.getId());
             }
             assertTargetSkillNotExists(approvedRequest, currentSourceSkill);
             targetSkill = new Skill(approvedRequest.getTargetNamespaceId(), currentSourceSkill.getSlug(),
-                    currentSourceSkill.getOwnerId(), SkillVisibility.PUBLIC);
+                    currentSourceSkill.getOwnerId(), targetVisibility);
             targetSkill.setDisplayName(currentSourceSkill.getDisplayName());
             targetSkill.setSummary(currentSourceSkill.getSummary());
             targetSkill.setSourceSkillId(currentSourceSkill.getId());
@@ -254,12 +361,12 @@ public class PromotionService {
             }
         }
 
-        // Create new version copying metadata from source
+        // Create new immutable version snapshot copying metadata from source
         SkillVersion newVersion = new SkillVersion(targetSkill.getId(), sourceVersion.getVersion(),
                 sourceVersion.getCreatedBy());
         newVersion.setStatus(SkillVersionStatus.PUBLISHED);
         newVersion.setPublishedAt(currentTime());
-        newVersion.setRequestedVisibility(SkillVisibility.PUBLIC);
+        newVersion.setRequestedVisibility(targetVisibility);
         newVersion.setChangelog(sourceVersion.getChangelog());
         newVersion.setParsedMetadataJson(sourceVersion.getParsedMetadataJson());
         newVersion.setManifestJson(sourceVersion.getManifestJson());
@@ -267,11 +374,31 @@ public class PromotionService {
         newVersion.setTotalSize(sourceVersion.getTotalSize());
         newVersion.setBundleReady(sourceVersion.isBundleReady());
         newVersion.setDownloadReady(sourceVersion.isDownloadReady());
+        newVersion.setPromotedFromSkillId(currentSourceSkill.getId());
+        newVersion.setPromotedFromVersionId(sourceVersion.getId());
+        newVersion.setPromotedFromScopeKind(boundMode ? slarkCheck.sourceScopeKind() : null);
+        newVersion.setPromotedByRequestId(approvedRequest.getId());
         try {
             newVersion = skillVersionRepository.save(newVersion);
             skillVersionRepository.flush();
         } catch (DataIntegrityViolationException ex) {
             throw new DomainBadRequestException("promotion.target_version_conflict", sourceVersion.getVersion());
+        }
+
+        // Preserve verified SAFE scan snapshot on the immutable Copy-on-Promote version so
+        // subsequent upward hops and SlarkDistributionService verify cleanly without re-uploading.
+        if (verifiedSourceScan != null && securityAuditRepository != null) {
+            SecurityAudit copiedScan = new SecurityAudit(
+                    newVersion.getId(), verifiedSourceScan.getScannerType(), verifiedSourceScan.getTaskId());
+            copiedScan.setScanId(verifiedSourceScan.getScanId());
+            copiedScan.setVerdict(verifiedSourceScan.getVerdict());
+            copiedScan.setIsSafe(verifiedSourceScan.getIsSafe());
+            copiedScan.setMaxSeverity(verifiedSourceScan.getMaxSeverity());
+            copiedScan.setFindingsCount(verifiedSourceScan.getFindingsCount());
+            copiedScan.setFindings(verifiedSourceScan.getFindings());
+            copiedScan.setScanDurationSeconds(verifiedSourceScan.getScanDurationSeconds());
+            copiedScan.setScannedAt(verifiedSourceScan.getScannedAt());
+            securityAuditRepository.save(copiedScan);
         }
 
         // Update skill's latest version
@@ -368,7 +495,21 @@ public class PromotionService {
             throw new DomainBadRequestException("promotion.not_pending", promotionId);
         }
 
-        if (!permissionChecker.canReviewPromotion(request, reviewerId, platformRoles)) {
+        boolean boundMode = false;
+        Long resolvedSourceNsId = null;
+        if (slarkBindings != null) {
+            resolvedSourceNsId = request.getSourceNamespaceId() != null
+                    ? request.getSourceNamespaceId()
+                    : skillRepository.findById(request.getSourceSkillId())
+                            .map(Skill::getNamespaceId)
+                            .orElseThrow(() -> new DomainNotFoundException("skill.not_found", request.getSourceSkillId()));
+            boundMode = isBoundPromotionPair(resolvedSourceNsId, request.getTargetNamespaceId());
+        }
+        if (boundMode) {
+            requireSlarkPromotion(
+                    SlarkAssetAuthorization.PromotionAction.REVIEW,
+                    resolvedSourceNsId, request.getTargetNamespaceId(), reviewerId);
+        } else if (!permissionChecker.canReviewPromotion(request, reviewerId, platformRoles)) {
             throw new DomainForbiddenException("promotion.no_permission");
         }
 
@@ -396,6 +537,21 @@ public class PromotionService {
     }
 
     public boolean canViewPromotion(PromotionRequest request, String userId, Set<String> platformRoles) {
+        if (request.getSubmittedBy().equals(userId)) {
+            return true;
+        }
+        Long sourceNsId = request.getSourceNamespaceId();
+        if (sourceNsId == null) {
+            sourceNsId = skillRepository.findById(request.getSourceSkillId())
+                    .map(Skill::getNamespaceId).orElse(null);
+        }
+        if (sourceNsId != null && slarkBindings != null
+                && (slarkBindings.isBound(sourceNsId) || slarkBindings.isBound(request.getTargetNamespaceId()))) {
+            if (slarkAuthorization == null) return false;
+            return slarkAuthorization.can(
+                    SlarkAssetAuthorization.Operation.REVIEW,
+                    request.getTargetNamespaceId(), null, userId).orElse(false);
+        }
         return permissionChecker.canViewPromotion(request, userId, platformRoles);
     }
 
@@ -403,30 +559,151 @@ public class PromotionService {
     public PromotionState getSourceState(Long sourceSkillId, String userId,
                                          Map<Long, NamespaceRole> userNamespaceRoles,
                                          Set<String> platformRoles) {
+        return getSourceState(sourceSkillId, null, userId, userNamespaceRoles, platformRoles);
+    }
+
+    @Transactional(readOnly = true)
+    public PromotionState getSourceState(Long sourceSkillId, Long targetNamespaceId, String userId,
+                                         Map<Long, NamespaceRole> userNamespaceRoles,
+                                         Set<String> platformRoles) {
         Skill source = skillRepository.findById(sourceSkillId)
                 .orElseThrow(() -> new DomainNotFoundException("skill.not_found", sourceSkillId));
-        if (!permissionChecker.canSubmitPromotion(source, userId, userNamespaceRoles, platformRoles)) {
+        boolean boundSource = slarkBindings != null && slarkBindings.isBound(source.getNamespaceId());
+        if (boundSource) {
+            if (targetNamespaceId == null) {
+                throw new DomainBadRequestException("promotion.target_namespace_required");
+            }
+            requireSlarkPromotion(SlarkAssetAuthorization.PromotionAction.SUBMIT,
+                    source.getNamespaceId(), targetNamespaceId, userId);
+        } else if (!permissionChecker.canSubmitPromotion(source, userId, userNamespaceRoles, platformRoles)) {
             throw new DomainForbiddenException("promotion.submit.no_permission");
         }
-        PromotionRequest pending = promotionRequestRepository
-                .findBySourceSkillIdAndStatus(sourceSkillId, ReviewTaskStatus.PENDING).orElse(null);
-        PromotionRequest initial = promotionRequestRepository.findActiveInitialBySourceSkillId(sourceSkillId)
-                .orElse(null);
+        PromotionRequest pending = targetNamespaceId != null
+                ? promotionRequestRepository.findBySourceSkillIdAndTargetNamespaceIdAndStatus(
+                        sourceSkillId, targetNamespaceId, ReviewTaskStatus.PENDING).orElse(null)
+                : promotionRequestRepository.findBySourceSkillIdAndStatus(
+                        sourceSkillId, ReviewTaskStatus.PENDING).orElse(null);
+        PromotionRequest initial = targetNamespaceId != null
+                ? promotionRequestRepository.findActiveInitialBySourceSkillIdAndTargetNamespaceId(
+                        sourceSkillId, targetNamespaceId).orElse(null)
+                : promotionRequestRepository.findActiveInitialBySourceSkillId(sourceSkillId).orElse(null);
+        return buildPromotionState(source, pending, initial);
+    }
+
+    @Transactional(readOnly = true)
+    public PromotionTargetState.SourceTargets getSourceTargets(Long sourceSkillId, String userId) {
+        Skill source = skillRepository.findById(sourceSkillId)
+                .orElseThrow(() -> new DomainNotFoundException("skill.not_found", sourceSkillId));
+        if (slarkBindings == null || slarkAuthorization == null) {
+            throw new DomainForbiddenException("promotion.submit.no_permission");
+        }
+        SlarkNamespaceBinding sourceBinding = slarkBindings.findByNamespaceId(source.getNamespaceId())
+                .orElseThrow(() -> new DomainBadRequestException("promotion.native_targets_unsupported"));
+        List<SlarkAssetAuthorization.PromotionTargetOption> options = slarkAuthorization
+                .listPromotionTargets(source.getNamespaceId(), userId)
+                .orElseThrow(() -> new DomainForbiddenException("promotion.submit.no_permission"));
+        List<PromotionTargetState> states = options.stream().map(option -> {
+            PromotionRequest pending = promotionRequestRepository
+                    .findBySourceSkillIdAndTargetNamespaceIdAndStatus(
+                            sourceSkillId, option.namespaceId(), ReviewTaskStatus.PENDING)
+                    .orElse(null);
+            PromotionRequest initial = promotionRequestRepository
+                    .findActiveInitialBySourceSkillIdAndTargetNamespaceId(
+                            sourceSkillId, option.namespaceId())
+                    .orElse(null);
+            PromotionState state = buildPromotionState(source, pending, initial);
+            return new PromotionTargetState(
+                    option.namespaceId(),
+                    option.scopeKind(),
+                    option.displayName(),
+                    option.namespaceSlug(),
+                    option.actorTargetRole(),
+                    state.requestKind(),
+                    state.targetSkillId(),
+                    state.targetCurrentVersion(),
+                    state.pendingPromotionId());
+        }).toList();
+        return new PromotionTargetState.SourceTargets(sourceSkillId, sourceBinding.scopeKind(), states);
+    }
+
+    private PromotionState buildPromotionState(Skill source, PromotionRequest pending, PromotionRequest initial) {
         if (initial == null) {
             return new PromotionState(pending != null ? "PENDING" : "INITIAL", null, null,
                     pending != null ? pending.getId() : null);
         }
         Skill target = skillRepository.findById(initial.getTargetSkillId())
-                .orElseThrow(() -> new DomainBadRequestException("promotion.target_inactive", sourceSkillId));
+                .orElseThrow(() -> new DomainBadRequestException("promotion.target_inactive", source.getId()));
         if (!source.getId().equals(target.getSourceSkillId())
                 || !source.getOwnerId().equals(target.getOwnerId())
                 || !initial.getTargetNamespaceId().equals(target.getNamespaceId())) {
-            throw new DomainBadRequestException("promotion.target_inactive", sourceSkillId);
+            throw new DomainBadRequestException("promotion.target_inactive", source.getId());
         }
         String currentVersion = target.getLatestVersionId() == null ? null : skillVersionRepository
                 .findById(target.getLatestVersionId()).map(SkillVersion::getVersion).orElse(null);
         return new PromotionState(pending != null ? "PENDING" : "UPDATE", target.getId(),
                 currentVersion, pending != null ? pending.getId() : null);
+    }
+
+    private boolean isBoundPromotionPair(Long sourceNamespaceId, Long targetNamespaceId) {
+        if (slarkBindings == null) return false;
+        boolean sourceBound = slarkBindings.isBound(sourceNamespaceId);
+        boolean targetBound = slarkBindings.isBound(targetNamespaceId);
+        if (sourceBound != targetBound) {
+            throw new DomainForbiddenException("error.forbidden");
+        }
+        return sourceBound;
+    }
+
+    private SlarkAssetAuthorization.PromotionCheckResult requireSlarkPromotion(
+            SlarkAssetAuthorization.PromotionAction action,
+            Long sourceNamespaceId,
+            Long targetNamespaceId,
+            String userId) {
+        if (slarkAuthorization == null) {
+            throw new DomainForbiddenException("error.forbidden");
+        }
+        var result = slarkAuthorization.checkPromotion(action, sourceNamespaceId, targetNamespaceId, userId)
+                .orElseThrow(() -> new DomainForbiddenException("error.forbidden"));
+        if (!result.eligible()) {
+            throw new DomainForbiddenException(action == SlarkAssetAuthorization.PromotionAction.SUBMIT
+                    ? "promotion.submit.no_permission" : "promotion.no_permission");
+        }
+        return result;
+    }
+
+    private void assertBoundSourceVersionEligible(SkillVersion version, String sourceScopeKind) {
+        if ("personal".equals(sourceScopeKind)) {
+            if (version.getStatus() != SkillVersionStatus.UPLOADED
+                    && version.getStatus() != SkillVersionStatus.PUBLISHED) {
+                throw new DomainBadRequestException("promotion.version_not_published", version.getId());
+            }
+            return;
+        }
+        if (version.getStatus() != SkillVersionStatus.PUBLISHED) {
+            throw new DomainBadRequestException("promotion.version_not_published", version.getId());
+        }
+    }
+
+    private SecurityAudit requireSafeSecurityAudit(Long versionId) {
+        if (securityAuditRepository == null) {
+            throw new DomainBadRequestException("promotion.scan_not_safe", versionId);
+        }
+        SecurityAudit scan = securityAuditRepository
+                .findLatestActiveByVersionIdAndScannerType(versionId, ScannerType.SKILL_SCANNER)
+                .orElseThrow(() -> new DomainBadRequestException("promotion.scan_not_safe", versionId));
+        if (!versionId.equals(scan.getSkillVersionId())
+                || scan.isDeleted()
+                || scan.getScannedAt() == null
+                || scan.getFailureReason() != null
+                || scan.getVerdict() != SecurityVerdict.SAFE
+                || !Boolean.TRUE.equals(scan.getIsSafe())) {
+            throw new DomainBadRequestException("promotion.scan_not_safe", versionId);
+        }
+        return scan;
+    }
+
+    private static SkillVisibility targetVisibilityForScope(String targetScopeKind) {
+        return "public".equals(targetScopeKind) ? SkillVisibility.PUBLIC : SkillVisibility.NAMESPACE_ONLY;
     }
 
     private void assertNamespaceActive(Namespace namespace) {

@@ -13,10 +13,26 @@ public interface PromotionRequestRepository {
     Optional<PromotionRequest> findById(Long id);
     Optional<PromotionRequest> findBySourceVersionIdAndStatus(Long sourceVersionId, ReviewTaskStatus status);
     Optional<PromotionRequest> findBySourceSkillIdAndStatus(Long sourceSkillId, ReviewTaskStatus status);
+    Optional<PromotionRequest> findBySourceSkillIdAndTargetNamespaceIdAndStatus(
+            Long sourceSkillId, Long targetNamespaceId, ReviewTaskStatus status);
     Optional<PromotionRequest> findActiveInitialBySourceSkillId(Long sourceSkillId);
+    Optional<PromotionRequest> findActiveInitialBySourceSkillIdAndTargetNamespaceId(
+            Long sourceSkillId, Long targetNamespaceId);
     Page<PromotionRequest> findByStatus(ReviewTaskStatus status, Pageable pageable);
+    Page<PromotionRequest> findByTargetNamespaceIdAndStatus(
+            Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
+    Page<PromotionRequest> findBySubmittedByAndStatus(
+            String submittedBy, ReviewTaskStatus status, Pageable pageable);
     Page<PromotionRequest> findHistoryByStatusOrderByReviewedAtAsc(ReviewTaskStatus status, Pageable pageable);
     Page<PromotionRequest> findHistoryByStatusOrderByReviewedAtDesc(ReviewTaskStatus status, Pageable pageable);
+    Page<PromotionRequest> findHistoryByTargetNamespaceIdAndStatusOrderByReviewedAtAsc(
+            Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
+    Page<PromotionRequest> findHistoryByTargetNamespaceIdAndStatusOrderByReviewedAtDesc(
+            Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
+    Page<PromotionRequest> findHistoryBySubmittedByAndStatusOrderByReviewedAtAsc(
+            String submittedBy, ReviewTaskStatus status, Pageable pageable);
+    Page<PromotionRequest> findHistoryBySubmittedByAndStatusOrderByReviewedAtDesc(
+            String submittedBy, ReviewTaskStatus status, Pageable pageable);
     boolean existsByTargetNamespaceId(Long namespaceId);
     void deleteBySourceSkillIdOrTargetSkillId(Long sourceSkillId, Long targetSkillId);
     int updateStatusWithVersion(Long id, ReviewTaskStatus status, String reviewedBy,

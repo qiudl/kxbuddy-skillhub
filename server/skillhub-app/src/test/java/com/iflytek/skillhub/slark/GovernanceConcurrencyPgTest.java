@@ -308,7 +308,7 @@ class GovernanceConcurrencyPgTest {
         assertThatThrownBy(()->scanner.processScanResult("unknown",versionId,ScannerType.SKILL_SCANNER,new SecurityScanResponse("unknown",SecurityVerdict.SAFE,0,null,List.of(),0.1))).isInstanceOf(IllegalStateException.class);
     }
     @Test void pendingPromotionRequiresDedicatedRevocationPath() {
-        tx.executeWithoutResult(t->em.persist(new PromotionRequest(skillId,retainedId,namespaceId,"owner")));
+        tx.executeWithoutResult(t->em.persist(new PromotionRequest(skillId,retainedId,namespaceId,namespaceId,"owner")));
         assertThatThrownBy(()->tx.executeWithoutResult(t->govern("delete"))).isInstanceOf(DomainBadRequestException.class);
         assertAssetPresent();verify(storage,never()).deleteObjects(anyList());
     }

@@ -116,7 +116,7 @@ class PromotionConcurrencyPgTest {
             var global=new Namespace("candidate-global","Global","owner");global.setType(NamespaceType.GLOBAL);em.persist(global);em.flush();globalId=global.getId();
         });
     }
-    void pending() {promotionId=tx.execute(t->{var p=new PromotionRequest(skillId,retainedId,globalId,"owner");em.persist(p);em.flush();return p.getId();});}
+    void pending() {promotionId=tx.execute(t->{var p=new PromotionRequest(skillId,retainedId,namespaceId,globalId,"owner");em.persist(p);em.flush();return p.getId();});}
     void approve() {promotions.approvePromotion(promotionId,"reviewer","approved",Set.of("SUPER_ADMIN"),Set.of());}
     @ParameterizedTest @ValueSource(strings={"version","skill","namespace"})
     void staleSourceCannotBePromotedAfterConcurrentInvalidation(String candidate) throws Exception {

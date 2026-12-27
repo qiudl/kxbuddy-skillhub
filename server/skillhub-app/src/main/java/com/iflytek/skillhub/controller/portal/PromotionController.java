@@ -83,6 +83,8 @@ public class PromotionController extends BaseApiController {
     @GetMapping
     public ApiResponse<PageResponse<PromotionResponseDto>> listPromotions(@Parameter(schema = @Schema(allowableValues = {"PENDING", "APPROVED", "REJECTED"}, defaultValue = "PENDING"))
                                                                           @RequestParam(required = false) String status,
+                                                                          @RequestParam(required = false) Long targetNamespaceId,
+                                                                          @RequestParam(defaultValue = "false") boolean mine,
                                                                           @RequestParam(defaultValue = "0") int page,
                                                                           @RequestParam(defaultValue = "20") int size,
                                                                           @Parameter(schema = @Schema(allowableValues = {"reviewedAt"}))
@@ -90,17 +92,23 @@ public class PromotionController extends BaseApiController {
                                                                           @Parameter(schema = @Schema(allowableValues = {"ASC", "DESC"}, defaultValue = "DESC"))
                                                                           @RequestParam(required = false) String sortDirection,
                                                                           @RequestAttribute("userId") String userId) {
-        return ok(
-                "response.success.read",
-                governanceWorkflowAppService.listPromotions(status, page, size, sortBy, sortDirection, userId)
-        );
+        PageResponse<PromotionResponseDto> result = (targetNamespaceId == null && !mine)
+                ? governanceWorkflowAppService.listPromotions(status, page, size, sortBy, sortDirection, userId)
+                : governanceWorkflowAppService.listPromotions(
+                        status, targetNamespaceId, mine, page, size, sortBy, sortDirection, userId);
+        return ok("response.success.read", result);
     }
 
     @GetMapping("/pending")
-    public ApiResponse<PageResponse<PromotionResponseDto>> listPendingPromotions(@RequestParam(defaultValue = "0") int page,
+    public ApiResponse<PageResponse<PromotionResponseDto>> listPendingPromotions(@RequestParam(required = false) Long targetNamespaceId,
+                                                                                 @RequestParam(defaultValue = "false") boolean mine,
+                                                                                 @RequestParam(defaultValue = "0") int page,
                                                                                  @RequestParam(defaultValue = "20") int size,
                                                                                  @RequestAttribute("userId") String userId) {
-        return ok("response.success.read", governanceWorkflowAppService.listPendingPromotions(page, size, userId));
+        PageResponse<PromotionResponseDto> result = (targetNamespaceId == null && !mine)
+                ? governanceWorkflowAppService.listPendingPromotions(page, size, userId)
+                : governanceWorkflowAppService.listPendingPromotions(targetNamespaceId, mine, page, size, userId);
+        return ok("response.success.read", result);
     }
 
     @GetMapping("/{id}")
@@ -112,9 +120,20 @@ public class PromotionController extends BaseApiController {
     @GetMapping("/source/{sourceSkillId}/state")
     public ApiResponse<com.iflytek.skillhub.domain.review.PromotionState> getPromotionSourceState(
             @PathVariable Long sourceSkillId,
+            @RequestParam(required = false) Long targetNamespaceId,
             @RequestAttribute("userId") String userId,
             @RequestAttribute(value = "userNsRoles", required = false) Map<Long, NamespaceRole> userNsRoles) {
-        return ok("response.success.read", governanceWorkflowAppService.getPromotionSourceState(
-                sourceSkillId, userId, userNsRoles));
+        com.iflytek.skillhub.domain.review.PromotionState state = targetNamespaceId == null
+                ? governanceWorkflowAppService.getPromotionSourceState(sourceSkillId, userId, userNsRoles)
+                : governanceWorkflowAppService.getPromotionSourceState(sourceSkillId, targetNamespaceId, userId, userNsRoles);
+        return ok("response.success.read", state);
+    }
+
+    @GetMapping("/source/{sourceSkillId}/targets")
+    public ApiResponse<com.iflytek.skillhub.domain.review.PromotionTargetState.SourceTargets> getPromotionSourceTargets(
+            @PathVariable Long sourceSkillId,
+            @RequestAttribute("userId") String userId) {
+        return ok("response.success.read",
+                governanceWorkflowAppService.getPromotionSourceTargets(sourceSkillId, userId));
     }
 }

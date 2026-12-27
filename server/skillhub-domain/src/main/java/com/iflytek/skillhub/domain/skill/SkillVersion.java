@@ -63,6 +63,18 @@ public class SkillVersion {
     @Column(name = "yank_reason", columnDefinition = "TEXT")
     private String yankReason;
 
+    @Column(name = "promoted_from_skill_id")
+    private Long promotedFromSkillId;
+
+    @Column(name = "promoted_from_version_id")
+    private Long promotedFromVersionId;
+
+    @Column(name = "promoted_from_scope_kind", length = 32)
+    private String promotedFromScopeKind;
+
+    @Column(name = "promoted_by_request_id")
+    private Long promotedByRequestId;
+
     @Column(name = "created_by", nullable = false)
     private String createdBy;
 
@@ -149,6 +161,22 @@ public class SkillVersion {
         return yankReason;
     }
 
+    public Long getPromotedFromSkillId() {
+        return promotedFromSkillId;
+    }
+
+    public Long getPromotedFromVersionId() {
+        return promotedFromVersionId;
+    }
+
+    public String getPromotedFromScopeKind() {
+        return promotedFromScopeKind;
+    }
+
+    public Long getPromotedByRequestId() {
+        return promotedByRequestId;
+    }
+
     public String getCreatedBy() {
         return createdBy;
     }
@@ -208,5 +236,21 @@ public class SkillVersion {
 
     public void setYankReason(String yankReason) {
         this.yankReason = yankReason;
+    }
+
+    public void setPromotedFromSkillId(Long promotedFromSkillId) {
+        this.promotedFromSkillId = promotedFromSkillId;
+    }
+
+    public void setPromotedFromVersionId(Long promotedFromVersionId) {
+        this.promotedFromVersionId = promotedFromVersionId;
+    }
+
+    public void setPromotedFromScopeKind(String promotedFromScopeKind) {
+        this.promotedFromScopeKind = promotedFromScopeKind;
+    }
+
+    public void setPromotedByRequestId(Long promotedByRequestId) {
+        this.promotedByRequestId = promotedByRequestId;
     }
 }

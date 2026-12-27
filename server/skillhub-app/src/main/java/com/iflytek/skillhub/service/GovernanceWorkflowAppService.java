@@ -197,11 +197,31 @@ public class GovernanceWorkflowAppService {
                                                              String sortBy,
                                                              String sortDirection,
                                                              String userId) {
-        return promotionPortalAppService.listPromotions(status, page, size, sortBy, sortDirection, userId);
+        return promotionPortalAppService.listPromotions(status, null, false, page, size, sortBy, sortDirection, userId);
+    }
+
+    public PageResponse<PromotionResponseDto> listPromotions(String status,
+                                                             Long targetNamespaceId,
+                                                             boolean mine,
+                                                             int page,
+                                                             int size,
+                                                             String sortBy,
+                                                             String sortDirection,
+                                                             String userId) {
+        return promotionPortalAppService.listPromotions(
+                status, targetNamespaceId, mine, page, size, sortBy, sortDirection, userId);
     }
 
     public PageResponse<PromotionResponseDto> listPendingPromotions(int page, int size, String userId) {
-        return promotionPortalAppService.listPendingPromotions(page, size, userId);
+        return promotionPortalAppService.listPendingPromotions(null, false, page, size, userId);
+    }
+
+    public PageResponse<PromotionResponseDto> listPendingPromotions(Long targetNamespaceId,
+                                                                    boolean mine,
+                                                                    int page,
+                                                                    int size,
+                                                                    String userId) {
+        return promotionPortalAppService.listPendingPromotions(targetNamespaceId, mine, page, size, userId);
     }
 
     public PromotionResponseDto getPromotionDetail(Long promotionId, String userId) {
@@ -210,7 +230,17 @@ public class GovernanceWorkflowAppService {
 
     public com.iflytek.skillhub.domain.review.PromotionState getPromotionSourceState(
             Long sourceSkillId, String userId, Map<Long, NamespaceRole> userNsRoles) {
-        return promotionPortalAppService.getSourceState(sourceSkillId, userId, userNsRoles);
+        return promotionPortalAppService.getSourceState(sourceSkillId, null, userId, userNsRoles);
+    }
+
+    public com.iflytek.skillhub.domain.review.PromotionState getPromotionSourceState(
+            Long sourceSkillId, Long targetNamespaceId, String userId, Map<Long, NamespaceRole> userNsRoles) {
+        return promotionPortalAppService.getSourceState(sourceSkillId, targetNamespaceId, userId, userNsRoles);
+    }
+
+    public com.iflytek.skillhub.domain.review.PromotionTargetState.SourceTargets getPromotionSourceTargets(
+            Long sourceSkillId, String userId) {
+        return promotionPortalAppService.getSourceTargets(sourceSkillId, userId);
     }
 
     public SkillLifecycleMutationResponse archiveSkill(String namespace,

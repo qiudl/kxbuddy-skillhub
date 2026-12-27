@@ -347,7 +347,8 @@ class PromotionApprovalFlowIntegrationTest {
         sourceSkill = skillRepository.saveAndFlush(sourceSkill);
 
         PromotionRequest request = promotionRequestRepository.saveAndFlush(
-                new PromotionRequest(sourceSkill.getId(), sourceVersion.getId(), globalNamespace.getId(), submitterId)
+                new PromotionRequest(sourceSkill.getId(), sourceVersion.getId(),
+                        sourceSkill.getNamespaceId(), globalNamespace.getId(), submitterId)
         );
 
         return new PromotionGraph(globalNamespace, sourceSkill, sourceVersion, request);
