@@ -34,26 +34,23 @@ public class PromotionMutationGuard {
         refresh(request);
         if (!identity.equals(requestIdentity(request))) conflict();
         if (request instanceof PromotionRevocationRequest revocation) {
-            if (bindings.isBound(revocation.getSourceNamespaceId()) || bindings.isBound(revocation.getTargetNamespaceId())) {
-                throw new DomainForbiddenException("error.forbidden");
-            }
+            assertBindingSymmetry(revocation.getSourceNamespaceId(), revocation.getTargetNamespaceId());
         } else if (request instanceof PromotionRequest promotion) {
-            if (bindings.isBound(skill(promotion.getSourceSkillId()).getNamespaceId()) || bindings.isBound(promotion.getTargetNamespaceId())) {
-                throw new DomainForbiddenException("error.forbidden");
-            }
+            Long sourceNamespaceId = skill(promotion.getSourceSkillId()).getNamespaceId();
+            assertBindingSymmetry(sourceNamespaceId, promotion.getTargetNamespaceId());
         }
     }
 
     public void submission(Skill source, SkillVersion version, Namespace targetNamespace) {
         Long expectedVersionSkill=version.getSkillId();
         String expectedVersion=version.getVersion();
-        Long targetId=promotions.findActiveInitialBySourceSkillId(source.getId())
+        Long targetId=promotions.findActiveInitialBySourceSkillIdAndTargetNamespaceId(source.getId(), targetNamespace.getId())
                 .map(PromotionRequest::getTargetSkillId).orElse(null);
         graph(source, targetId==null?null:skill(targetId), targetNamespace.getId());
         if (!Objects.equals(version.getSkillId(),expectedVersionSkill)
                 || !Objects.equals(version.getSkillId(),source.getId())
                 || !Objects.equals(version.getVersion(),expectedVersion)) conflict();
-        Long current=promotions.findActiveInitialBySourceSkillId(source.getId())
+        Long current=promotions.findActiveInitialBySourceSkillIdAndTargetNamespaceId(source.getId(), targetNamespace.getId())
                 .map(PromotionRequest::getTargetSkillId).orElse(null);
         if (!Objects.equals(targetId,current)) conflict();
     }
@@ -99,12 +96,18 @@ public class PromotionMutationGuard {
                 .sorted(Comparator.comparing(ReviewTask::getId)).toList();
         for (var task:tasks) refresh(task);
         Set<Long> namespaceIds=new TreeSet<>(expectedNamespaces.values());namespaceIds.add(targetNamespaceId);
+        Boolean boundMode = null;
         for (var id:namespaceIds) {
             Namespace namespace=namespaces.findById(id)
                     .orElseThrow(()->new DomainNotFoundException("namespace.not_found",id));
             refresh(namespace);
-            // Native global promotion must never export/import a Slark scope through native roles.
-            if (bindings.isBound(id)) throw new DomainForbiddenException("error.forbidden");
+            // Enforce strict boundary symmetry: native and Slark-bound namespaces must never cross-promote.
+            boolean isBound = bindings.isBound(id);
+            if (boundMode == null) {
+                boundMode = isBound;
+            } else if (boundMode != isBound) {
+                throw new DomainForbiddenException("error.forbidden");
+            }
             if (namespace.getStatus()==NamespaceStatus.FROZEN) throw new DomainBadRequestException("error.namespace.frozen",namespace.getSlug());
             if (namespace.getStatus()==NamespaceStatus.ARCHIVED) throw new DomainBadRequestException("error.namespace.archived",namespace.getSlug());
         }
@@ -148,6 +151,12 @@ public class PromotionMutationGuard {
             return Arrays.asList(r.getInitialPromotionRequestId(),r.getSourceSkillId(),r.getTargetSkillId(),r.getSourceNamespaceId(),r.getTargetNamespaceId(),r.getSkillSlug());
         }
         throw new IllegalArgumentException("Unsupported promotion request");
+    }
+
+    private void assertBindingSymmetry(Long sourceNamespaceId, Long targetNamespaceId) {
+        if (bindings.isBound(sourceNamespaceId) != bindings.isBound(targetNamespaceId)) {
+            throw new DomainForbiddenException("error.forbidden");
+        }
     }
 
     private void refresh(Object entity) {

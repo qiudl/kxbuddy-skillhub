@@ -4,12 +4,15 @@ import com.iflytek.skillhub.auth.rbac.PlatformPrincipal;
 import com.iflytek.skillhub.auth.repository.IdentityBindingRepository;
 import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBinding;
 import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository;
+import com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException;
 import com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization;
 import com.iflytek.skillhub.domain.skill.SlarkAssetMaintainerRepository;
 import com.iflytek.skillhub.domain.skill.Skill;
 import com.iflytek.skillhub.domain.skill.SkillVisibility;
 import com.iflytek.skillhub.domain.skill.SkillRepository;
 import com.iflytek.skillhub.domain.user.UserAccountRepository;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -96,8 +99,78 @@ public class SlarkAssetAuthorizationService implements SlarkAssetAuthorization {
         };
     }
 
+    @Override public Optional<PromotionCheckResult> checkPromotion(
+            PromotionAction action,
+            Long sourceNamespaceId,
+            Long targetNamespaceId,
+            String expectedLocalUserId) {
+        try {
+            var sourceBinding = sourceNamespaceId == null ? Optional.<SlarkNamespaceBinding>empty()
+                    : bindings.findByNamespaceId(sourceNamespaceId);
+            var targetBinding = targetNamespaceId == null ? Optional.<SlarkNamespaceBinding>empty()
+                    : bindings.findByNamespaceId(targetNamespaceId);
+            if (sourceBinding.isEmpty() && targetBinding.isEmpty()) return Optional.empty();
+            if (sourceBinding.isEmpty() || targetBinding.isEmpty() || action == null) {
+                throw SlarkAssetAuthorizationFailure.denied();
+            }
+            var session = resolveSession(expectedLocalUserId);
+            var client = clients.getIfAvailable();
+            if (client == null) throw SlarkAssetAuthorizationFailure.unavailable();
+            try {
+                var facts = client.checkPromotion(
+                        session.grant(),
+                        action.name().toLowerCase(Locale.ROOT),
+                        sourceBinding.get(),
+                        targetBinding.get());
+                if (session.grant().expiresAt() <= System.currentTimeMillis()) {
+                    throw SlarkAssetAuthorizationFailure.invalid();
+                }
+                return Optional.of(new PromotionCheckResult(
+                        facts.hop(), facts.sourceScopeKind(), facts.targetScopeKind(), facts.eligible()));
+            } catch (SlarkBridgeFailure failure) {
+                if (failure.status() == 400) throw new DomainBadRequestException("promotion.invalid_hop");
+                if (failure.status() == 401) throw SlarkAssetAuthorizationFailure.invalid();
+                if (failure.status() == 403) throw SlarkAssetAuthorizationFailure.denied();
+                throw SlarkAssetAuthorizationFailure.unavailable();
+            }
+        } catch (SlarkAssetAuthorizationFailure | DomainBadRequestException failure) { throw failure; }
+        catch (Exception unavailable) { throw SlarkAssetAuthorizationFailure.unavailable(); }
+    }
+
+    @Override public Optional<List<PromotionTargetOption>> listPromotionTargets(
+            Long sourceNamespaceId,
+            String expectedLocalUserId) {
+        try {
+            var sourceBinding = sourceNamespaceId == null ? Optional.<SlarkNamespaceBinding>empty()
+                    : bindings.findByNamespaceId(sourceNamespaceId);
+            if (sourceBinding.isEmpty()) return Optional.empty();
+            var session = resolveSession(expectedLocalUserId);
+            var client = clients.getIfAvailable();
+            if (client == null) throw SlarkAssetAuthorizationFailure.unavailable();
+            try {
+                var targets = client.listPromotionTargets(session.grant(), sourceBinding.get());
+                if (session.grant().expiresAt() <= System.currentTimeMillis()) {
+                    throw SlarkAssetAuthorizationFailure.invalid();
+                }
+                return Optional.of(targets.stream()
+                        .map(t -> new PromotionTargetOption(
+                                t.scopeKind(), t.ownerId(), t.namespaceId(),
+                                t.namespaceSlug(), t.displayName(), t.actorTargetRole()))
+                        .toList());
+            } catch (SlarkBridgeFailure failure) {
+                if (failure.status() == 400) throw new DomainBadRequestException("promotion.invalid_hop");
+                if (failure.status() == 401) throw SlarkAssetAuthorizationFailure.invalid();
+                if (failure.status() == 403) throw SlarkAssetAuthorizationFailure.denied();
+                throw SlarkAssetAuthorizationFailure.unavailable();
+            }
+        } catch (SlarkAssetAuthorizationFailure | DomainBadRequestException failure) { throw failure; }
+        catch (Exception unavailable) { throw SlarkAssetAuthorizationFailure.unavailable(); }
+    }
+
     private record Actor(String localUserId, SlarkScopeAuthorityClient.Facts facts) {}
-    private Actor resolve(SlarkNamespaceBinding binding, String expectedLocalUserId) {
+    private record BridgeSession(String localUserId, SlarkBridgeClient.Grant grant) {}
+
+    private BridgeSession resolveSession(String expectedLocalUserId) {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes))
             throw SlarkAssetAuthorizationFailure.invalid();
         var request = attributes.getRequest();
@@ -118,12 +191,17 @@ public class SlarkAssetAuthorizationService implements SlarkAssetAuthorization {
                 || identities.findByProviderCodeAndSubject("slark", bridge.grant().subject())
                     .filter(identity -> principal.userId().equals(identity.getUserId())).isEmpty())
             throw SlarkAssetAuthorizationFailure.invalid();
+        return new BridgeSession(principal.userId(), bridge.grant());
+    }
+
+    private Actor resolve(SlarkNamespaceBinding binding, String expectedLocalUserId) {
+        var session = resolveSession(expectedLocalUserId);
         var client = clients.getIfAvailable();
         if (client == null) throw SlarkAssetAuthorizationFailure.unavailable();
         try {
-            var facts = client.check(bridge.grant(), binding);
-            if (bridge.grant().expiresAt() <= System.currentTimeMillis()) throw SlarkAssetAuthorizationFailure.invalid();
-            return new Actor(principal.userId(), facts);
+            var facts = client.check(session.grant(), binding);
+            if (session.grant().expiresAt() <= System.currentTimeMillis()) throw SlarkAssetAuthorizationFailure.invalid();
+            return new Actor(session.localUserId(), facts);
         } catch (SlarkBridgeFailure failure) {
             if (failure.status() == 401) throw SlarkAssetAuthorizationFailure.invalid();
             if (failure.status() == 403) throw SlarkAssetAuthorizationFailure.denied();

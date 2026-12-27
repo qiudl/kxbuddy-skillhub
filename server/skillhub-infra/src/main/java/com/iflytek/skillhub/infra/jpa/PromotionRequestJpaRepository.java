@@ -23,10 +23,24 @@ public interface PromotionRequestJpaRepository extends JpaRepository<PromotionRe
 
     Optional<PromotionRequest> findBySourceSkillIdAndStatus(Long sourceSkillId, ReviewTaskStatus status);
 
+    Optional<PromotionRequest> findBySourceSkillIdAndTargetNamespaceIdAndStatus(
+            Long sourceSkillId, Long targetNamespaceId, ReviewTaskStatus status);
+
     @Query("SELECT p FROM PromotionRequest p WHERE p.sourceSkillId = :sourceSkillId AND p.requestKind = com.iflytek.skillhub.domain.review.PromotionRequestKind.INITIAL AND p.status = com.iflytek.skillhub.domain.review.ReviewTaskStatus.APPROVED AND p.targetSkillId IS NOT NULL")
     Optional<PromotionRequest> findActiveInitialBySourceSkillId(@Param("sourceSkillId") Long sourceSkillId);
 
+    @Query("SELECT p FROM PromotionRequest p WHERE p.sourceSkillId = :sourceSkillId AND p.targetNamespaceId = :targetNamespaceId AND p.requestKind = com.iflytek.skillhub.domain.review.PromotionRequestKind.INITIAL AND p.status = com.iflytek.skillhub.domain.review.ReviewTaskStatus.APPROVED AND p.targetSkillId IS NOT NULL")
+    Optional<PromotionRequest> findActiveInitialBySourceSkillIdAndTargetNamespaceId(
+            @Param("sourceSkillId") Long sourceSkillId,
+            @Param("targetNamespaceId") Long targetNamespaceId);
+
     Page<PromotionRequest> findByStatus(ReviewTaskStatus status, Pageable pageable);
+
+    Page<PromotionRequest> findByTargetNamespaceIdAndStatus(
+            Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
+
+    Page<PromotionRequest> findBySubmittedByAndStatus(
+            String submittedBy, ReviewTaskStatus status, Pageable pageable);
 
     @Query(
             value = """
@@ -55,6 +69,70 @@ public interface PromotionRequestJpaRepository extends JpaRepository<PromotionRe
     )
     Page<PromotionRequest> findHistoryByStatusOrderByReviewedAtDesc(@Param("status") ReviewTaskStatus status,
                                                                     Pageable pageable);
+
+    @Query(
+            value = """
+                SELECT p
+                FROM PromotionRequest p
+                WHERE p.targetNamespaceId = :targetNamespaceId AND p.status = :status
+                ORDER BY CASE WHEN p.reviewedAt IS NULL THEN 1 ELSE 0 END ASC,
+                         p.reviewedAt ASC,
+                         p.id ASC
+            """,
+            countQuery = "SELECT COUNT(p) FROM PromotionRequest p WHERE p.targetNamespaceId = :targetNamespaceId AND p.status = :status"
+    )
+    Page<PromotionRequest> findHistoryByTargetNamespaceIdAndStatusOrderByReviewedAtAsc(
+            @Param("targetNamespaceId") Long targetNamespaceId,
+            @Param("status") ReviewTaskStatus status,
+            Pageable pageable);
+
+    @Query(
+            value = """
+                SELECT p
+                FROM PromotionRequest p
+                WHERE p.targetNamespaceId = :targetNamespaceId AND p.status = :status
+                ORDER BY CASE WHEN p.reviewedAt IS NULL THEN 1 ELSE 0 END ASC,
+                         p.reviewedAt DESC,
+                         p.id DESC
+            """,
+            countQuery = "SELECT COUNT(p) FROM PromotionRequest p WHERE p.targetNamespaceId = :targetNamespaceId AND p.status = :status"
+    )
+    Page<PromotionRequest> findHistoryByTargetNamespaceIdAndStatusOrderByReviewedAtDesc(
+            @Param("targetNamespaceId") Long targetNamespaceId,
+            @Param("status") ReviewTaskStatus status,
+            Pageable pageable);
+
+    @Query(
+            value = """
+                SELECT p
+                FROM PromotionRequest p
+                WHERE p.submittedBy = :submittedBy AND p.status = :status
+                ORDER BY CASE WHEN p.reviewedAt IS NULL THEN 1 ELSE 0 END ASC,
+                         p.reviewedAt ASC,
+                         p.id ASC
+            """,
+            countQuery = "SELECT COUNT(p) FROM PromotionRequest p WHERE p.submittedBy = :submittedBy AND p.status = :status"
+    )
+    Page<PromotionRequest> findHistoryBySubmittedByAndStatusOrderByReviewedAtAsc(
+            @Param("submittedBy") String submittedBy,
+            @Param("status") ReviewTaskStatus status,
+            Pageable pageable);
+
+    @Query(
+            value = """
+                SELECT p
+                FROM PromotionRequest p
+                WHERE p.submittedBy = :submittedBy AND p.status = :status
+                ORDER BY CASE WHEN p.reviewedAt IS NULL THEN 1 ELSE 0 END ASC,
+                         p.reviewedAt DESC,
+                         p.id DESC
+            """,
+            countQuery = "SELECT COUNT(p) FROM PromotionRequest p WHERE p.submittedBy = :submittedBy AND p.status = :status"
+    )
+    Page<PromotionRequest> findHistoryBySubmittedByAndStatusOrderByReviewedAtDesc(
+            @Param("submittedBy") String submittedBy,
+            @Param("status") ReviewTaskStatus status,
+            Pageable pageable);
 
     boolean existsByTargetNamespaceId(Long targetNamespaceId);
 

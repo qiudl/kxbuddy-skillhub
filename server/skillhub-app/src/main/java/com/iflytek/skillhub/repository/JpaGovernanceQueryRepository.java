@@ -286,7 +286,10 @@ public class JpaGovernanceQueryRepository implements GovernanceQueryRepository {
                 request.getReviewedAt(),
                 request.getRequestKind().name(),
                 targetCurrentVersion(request, bundle),
-                request.getTargetVersionId()
+                request.getTargetVersionId(),
+                request.getSourceScopeKind(),
+                request.getTargetScopeKind(),
+                version.getVersion()
         );
     }
 
