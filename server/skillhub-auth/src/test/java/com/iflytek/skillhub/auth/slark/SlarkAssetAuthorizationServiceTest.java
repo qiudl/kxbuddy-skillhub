@@ -71,39 +71,92 @@ class SlarkAssetAuthorizationServiceTest {
         when(skills.findById(20L)).thenReturn(Optional.of(skill));
         scope("project", "project", "member", false);
     }
+
     void scope(String kind, String owner, String role, boolean admin) {
+        scope(kind, owner, role, admin, "PREPARED");
+    }
+
+    void scope(String kind, String owner, String role, boolean admin, String provisionState) {
         var key = new SlarkNamespaceKey("registry", kind, owner);
-        binding = new SlarkNamespaceBinding("registry", kind, owner, "10", key.namespaceSlug(), "PREPARED");
-        when(bindings.findByNamespaceId(10L)).thenReturn(Optional.of(binding));
+        binding = new SlarkNamespaceBinding("registry", kind, owner, "10", key.namespaceSlug(), provisionState);
+        doReturn(Optional.of(binding)).when(bindings).findByNamespaceId(10L);
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var value = json.createObjectNode().put("ok", true);
         var scope = value.putObject("scope").put("kind", kind);
         if (!kind.equals("public")) scope.put("ownerId", owner);
         value.putObject("actor").put("userId", "subject").put("active", true).put("platformAdmin", admin).put("synthetic", false).put("accountType", "human");
         if (role == null) value.putNull("membership");
-        else {var member = value.putObject("membership").put("userId", "subject").put("role", role).put("active", true); member.set("scope", scope.deepCopy());}
+        else { var member = value.putObject("membership").put("userId", "subject").put("role", role).put("active", true); member.set("scope", scope.deepCopy()); }
         value.putObject("binding").put("registryId", "registry").put("scopeKind", kind).put("ownerId", owner)
                 .put("namespaceId", "10").put("namespaceSlug", key.namespaceSlug()).put("membershipRevision", "0");
         response.set(value.toString());
     }
+
     @AfterEach void clear() { RequestContextHolder.resetRequestAttributes(); SecurityContextHolder.clearContext(); server.stop(0); }
-    @Test void nativeOwnerAndRolesCannotReplaceExplicitMaintainerAndRevocationIsImmediate() {
-        assertThat(checker.canSubmitForReview(skill, "local", Map.of(10L, NamespaceRole.OWNER), Set.of("SUPER_ADMIN"))).isFalse();
+
+    @Test void fourTierWriteMatrixRestrictsCreateSubmitAndReviewToCurrentTierMaintainers() {
+        // Project: member (even with platformAdmin + active maintainer + native SUPER_ADMIN) cannot CREATE or SUBMIT.
         when(maintainers.isActive(10L, 20L, "subject", "local")).thenReturn(true);
+        scope("project", "project", "member", true, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(false);
+        assertThat(checker.canSubmitForReview(skill, "local", Map.of(10L, NamespaceRole.OWNER), Set.of("SUPER_ADMIN"))).isFalse();
+        assertThat(service.can(SlarkAssetAuthorization.Operation.REVIEW, 10L, 20L, "local")).contains(false);
+        // Active maintainer can still read historical review in ACTIVE namespace.
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ_REVIEW, 10L, 20L, "local")).contains(true);
+
+        // Project: owner and admin can CREATE, SUBMIT, REVIEW.
+        for (String role : new String[]{"admin", "owner"}) {
+            scope("project", "project", role, false, "ACTIVE");
+            assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(true);
+            assertThat(checker.canSubmitForReview(skill, "local", Map.of(), Set.of())).isTrue();
+            assertThat(service.can(SlarkAssetAuthorization.Operation.REVIEW, 10L, 20L, "local")).contains(true);
+        }
+
+        // Organization: member denied; admin/owner allowed.
+        scope("organization", "org-1", "member", true, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(false);
+        assertThat(service.can(SlarkAssetAuthorization.Operation.SUBMIT, 10L, 20L, "local")).contains(false);
+        scope("organization", "org-1", "admin", false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(true);
+        assertThat(service.can(SlarkAssetAuthorization.Operation.SUBMIT, 10L, 20L, "local")).contains(true);
+        scope("organization", "org-1", "owner", false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(true);
+        assertThat(service.can(SlarkAssetAuthorization.Operation.SUBMIT, 10L, 20L, "local")).contains(true);
+
+        // Public: only platformAdmin allowed; regular signed-in user denied even with native SUPER_ADMIN.
+        scope("public", "public", null, false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(false);
+        assertThat(checker.canSubmitForReview(skill, "local", Map.of(10L, NamespaceRole.OWNER), Set.of("SUPER_ADMIN"))).isFalse();
+        assertThat(service.can(SlarkAssetAuthorization.Operation.REVIEW, 10L, 20L, "local")).contains(false);
+        scope("public", "public", null, true, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(true);
         assertThat(checker.canSubmitForReview(skill, "local", Map.of(), Set.of())).isTrue();
-        when(maintainers.isActive(10L, 20L, "subject", "local")).thenReturn(false);
-        assertThat(checker.canSubmitForReview(skill, "local", Map.of(), Set.of())).isFalse();
-        assertThat(calls).hasValue(3);
+        assertThat(service.can(SlarkAssetAuthorization.Operation.REVIEW, 10L, 20L, "local")).contains(true);
+
+        // Personal: only self allowed; other subject denied even if platformAdmin.
+        scope("personal", "subject", null, false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local")).contains(true);
+        assertThat(checker.canSubmitForReview(skill, "local", Map.of(), Set.of())).isTrue();
+        scope("personal", "other-subject", null, true, "ACTIVE");
+        assertThatThrownBy(() -> service.can(SlarkAssetAuthorization.Operation.CREATE, 10L, null, "local"))
+                .isInstanceOf(SlarkAssetAuthorizationFailure.class);
         assertThat(sent.get()).contains("\"subject\":\"subject\"").doesNotContain("SUPER_ADMIN", "local");
     }
-    @Test void liveScopeRevocationAndWrongActorNeverUseNativeRoleFallback() {
-        when(maintainers.isActive(10L, 20L, "subject", "local")).thenReturn(true);
+
+    @Test void liveDemotionAndScopeRevocationTakeEffectImmediatelyWithoutNativeFallback() {
+        scope("project", "project", "admin", false);
+        assertThat(checker.canSubmitForReview(skill, "local", Map.of(), Set.of())).isTrue();
+        // Live role demoted to member -> immediately denied even with native OWNER/SUPER_ADMIN.
+        scope("project", "project", "member", false);
+        assertThat(checker.canSubmitForReview(skill, "local", Map.of(10L, NamespaceRole.OWNER), Set.of("SUPER_ADMIN"))).isFalse();
+        // Live scope 403 -> throws failure.
         responseStatus.set(403);
         assertThatThrownBy(() -> checker.canSubmitForReview(skill, "local", Map.of(10L, NamespaceRole.OWNER), Set.of("SUPER_ADMIN")))
                 .isInstanceOf(SlarkAssetAuthorizationFailure.class);
         assertThatThrownBy(() -> checker.canSubmitForReview(skill, "other-local", Map.of(), Set.of("SUPER_ADMIN")))
                 .isInstanceOf(SlarkAssetAuthorizationFailure.class);
     }
+
     @Test void currentScopeAdminsCanSelfReviewButPlatformAdminCannotCrossPrivateScope() {
         var review = new ReviewTask(30L, 20L, 10L, "1.0.0", "local");
         scope("project", "project", "member", true);
@@ -115,20 +168,24 @@ class SlarkAssetAuthorizationServiceTest {
         scope("public", "public", null, false);
         assertThat(checker.canReview(review, "local", NamespaceType.GLOBAL, Map.of(), Set.of("SUPER_ADMIN"))).isFalse();
     }
+
     @Test void preparedReviewBodyStaysClosedEvenForSubmitterAndReviewer() {
-        scope("public", "public", null, true);
+        scope("public", "public", null, true, "PREPARED");
         var review = new ReviewTask(30L, 20L, 10L, "1.0.0", "local");
         assertThat(checker.canViewReview(review, "local", NamespaceType.GLOBAL, Map.of(), Set.of("SUPER_ADMIN"))).isFalse();
     }
-    @Test void legacySubmissionStillNeedsAssetMaintainerAndPersonalCannotCrossOwner() {
+
+    @Test void legacySubmissionRequiresTierAdminAndPersonalCannotCrossOwner() {
+        scope("project", "project", "member", false);
         assertThat(checker.canSubmitReview(skill, "local", Map.of(10L, NamespaceRole.MEMBER))).isFalse();
-        when(maintainers.isActive(10L, 20L, "subject", "local")).thenReturn(true);
+        scope("project", "project", "admin", false);
         assertThat(checker.canSubmitReview(skill, "local", Map.of())).isTrue();
         scope("personal", "subject", null, false);
         assertThat(checker.canSubmitForReview(skill, "local", Map.of(), Set.of())).isTrue();
         scope("personal", "other-subject", null, true);
         assertThatThrownBy(() -> checker.canSubmitForReview(skill, "local", Map.of(), Set.of("SUPER_ADMIN"))).isInstanceOf(SlarkAssetAuthorizationFailure.class);
     }
+
     @Test void nativeNamespaceRetainsExistingChecksWithoutSlarkNetwork() {
         when(bindings.findByNamespaceId(10L)).thenReturn(Optional.empty());
         assertThat(checker.canSubmitForReview(skill, "local", Map.of(), Set.of())).isTrue();
@@ -136,10 +193,12 @@ class SlarkAssetAuthorizationServiceTest {
         verifyNoInteractions(maintainers);
         assertThat(calls).hasValue(0);
     }
+
     void deniedLocally(int status) {
         assertThatThrownBy(() -> service.can(SlarkAssetAuthorization.Operation.SUBMIT, 10L, 20L, "local"))
                 .isInstanceOfSatisfying(SlarkAssetAuthorizationFailure.class, e -> assertThat(e.statusCode()).isEqualTo(status));
     }
+
     @Test void missingSessionAndNativeOrMismatchedPrincipalCannotBorrowSlarkGrant() {
         request.getSession().removeAttribute(SlarkBridgeService.SESSION_BINDING);
         deniedLocally(401);
@@ -152,6 +211,7 @@ class SlarkAssetAuthorizationServiceTest {
         assertThat(calls).hasValue(0);
         verifyNoInteractions(maintainers);
     }
+
     @Test void expiredGrantAndApiOrMockHeadersCannotUseSessionAuthority() {
         request.addHeader("Authorization", "Bearer native-token"); deniedLocally(401);
         request.removeHeader("Authorization"); request.addHeader("X-Mock-User-Id", "local"); deniedLocally(401);
@@ -161,6 +221,7 @@ class SlarkAssetAuthorizationServiceTest {
         deniedLocally(401);
         assertThat(calls).hasValue(0);
     }
+
     @Test void localDeactivationSystemAccountOrIdentityRemapInvalidatesGrantBeforeHttp() {
         var disabled = new UserAccount("local", "Human", null, null);
         disabled.setStatus(UserStatus.DISABLED);
@@ -171,6 +232,7 @@ class SlarkAssetAuthorizationServiceTest {
         when(identities.findByProviderCodeAndSubject("slark", "subject")).thenReturn(Optional.of(remapped)); deniedLocally(401);
         assertThat(calls).hasValue(0);
     }
+
     @Test void authorityFailuresAreClosedAndDoNotDiscloseRemoteBody() {
         when(clients.getIfAvailable()).thenReturn(null); deniedLocally(503);
         when(clients.getIfAvailable()).thenReturn(client);
@@ -180,49 +242,60 @@ class SlarkAssetAuthorizationServiceTest {
         assertThat(calls).hasValue(3);
         verifyNoInteractions(maintainers);
     }
+
     @Test void assetNamespaceMismatchAndLegacyAssetlessSubmissionNeverReachAuthority() {
-        when(skills.findById(20L)).thenReturn(Optional.of(new Skill(11L,"other","local",SkillVisibility.PUBLIC)));
-        assertThat(service.can(SlarkAssetAuthorization.Operation.SUBMIT,10L,20L,"local")).contains(false);
-        assertThat(checker.canSubmitReview(10L,Map.of(10L,NamespaceRole.OWNER))).isFalse();
+        when(skills.findById(20L)).thenReturn(Optional.of(new Skill(11L, "other", "local", SkillVisibility.PUBLIC)));
+        assertThat(service.can(SlarkAssetAuthorization.Operation.SUBMIT, 10L, 20L, "local")).contains(false);
+        assertThat(checker.canSubmitReview(10L, Map.of(10L, NamespaceRole.OWNER))).isFalse();
         assertThat(calls).hasValue(0);
     }
-    @Test void creatorInitializationUsesTrustedExternalSubjectAndRejectsOwnerSubstitution() {
-        service.initializeCreator(skill,"local");
-        verify(maintainers).initializeCreator(10L,20L,"subject","local");
-        assertThatThrownBy(() -> service.initializeCreator(skill,"other-local")).isInstanceOf(SlarkAssetAuthorizationFailure.class);
+
+    @Test void creatorInitializationRequiresTierMaintainerAndRejectsOwnerSubstitution() {
+        scope("project", "project", "member", false);
+        assertThatThrownBy(() -> service.initializeCreator(skill, "local"))
+                .isInstanceOfSatisfying(SlarkAssetAuthorizationFailure.class, e -> assertThat(e.statusCode()).isEqualTo(403));
+        verifyNoInteractions(maintainers);
+
+        scope("project", "project", "admin", false);
+        service.initializeCreator(skill, "local");
+        verify(maintainers).initializeCreator(10L, 20L, "subject", "local");
+        assertThatThrownBy(() -> service.initializeCreator(skill, "other-local")).isInstanceOf(SlarkAssetAuthorizationFailure.class);
         verifyNoMoreInteractions(maintainers);
     }
-    @Test void actualReviewServiceBothSubmissionOverloadsRequireLiveMaintainerAndPreserveFrozenGuard() {
+
+    @Test void actualReviewServiceBothSubmissionOverloadsRequireTierMaintainerAndPreserveFrozenGuard() {
         var versions = mock(SkillVersionRepository.class);
         var tasks = mock(com.iflytek.skillhub.domain.review.ReviewTaskRepository.class);
         var namespaces = mock(NamespaceRepository.class);
         var events = mock(org.springframework.context.ApplicationEventPublisher.class);
-        var version = new SkillVersion(20L,"1.0.0","local");
-        org.springframework.test.util.ReflectionTestUtils.setField(version,"id",30L);
+        var version = new SkillVersion(20L, "1.0.0", "local");
+        org.springframework.test.util.ReflectionTestUtils.setField(version, "id", 30L);
         when(versions.findById(30L)).thenReturn(Optional.of(version));
-        var namespace = new Namespace(binding.namespaceSlug(),"Project","local");
+        var namespace = new Namespace(binding.namespaceSlug(), "Project", "local");
         when(namespaces.findById(10L)).thenReturn(Optional.of(namespace));
         when(tasks.save(any())).thenAnswer(i -> i.getArgument(0));
-        var reviews = new com.iflytek.skillhub.domain.review.ReviewService(tasks,versions,skills,namespaces,checker,events,
-            new com.fasterxml.jackson.databind.ObjectMapper(),mock(com.iflytek.skillhub.domain.skill.service.SkillGovernanceService.class),
-            mock(com.iflytek.skillhub.domain.governance.GovernanceNotificationService.class),mock(jakarta.persistence.EntityManager.class),java.time.Clock.systemUTC());
+        var reviews = new com.iflytek.skillhub.domain.review.ReviewService(tasks, versions, skills, namespaces, checker, events,
+                new com.fasterxml.jackson.databind.ObjectMapper(), mock(com.iflytek.skillhub.domain.skill.service.SkillGovernanceService.class),
+                mock(com.iflytek.skillhub.domain.governance.GovernanceNotificationService.class), mock(jakarta.persistence.EntityManager.class), java.time.Clock.systemUTC());
         skill.setVisibility(SkillVisibility.NAMESPACE_ONLY);
-        // ACTIVE is a policy-isolation fixture only. Production Slark namespaces remain FROZEN.
-        assertThatThrownBy(() -> reviews.submitReview(30L,"local",Map.of(10L,NamespaceRole.OWNER))).isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException.class);
-        assertThatThrownBy(() -> reviews.submitReview(30L,"local",Map.of(10L,NamespaceRole.OWNER),Set.of("SUPER_ADMIN"))).isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException.class);
-        verify(versions,never()).save(any()); verify(tasks,never()).save(any()); verifyNoInteractions(events);
-        when(maintainers.isActive(10L,20L,"subject","local")).thenReturn(true);
-        assertThat(reviews.submitReview(30L,"local",Map.of()).getSubmittedBy()).isEqualTo("local");
+        // Member cannot submit even with native OWNER/SUPER_ADMIN.
+        scope("project", "project", "member", false);
+        assertThatThrownBy(() -> reviews.submitReview(30L, "local", Map.of(10L, NamespaceRole.OWNER))).isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException.class);
+        assertThatThrownBy(() -> reviews.submitReview(30L, "local", Map.of(10L, NamespaceRole.OWNER), Set.of("SUPER_ADMIN"))).isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException.class);
+        verify(versions, never()).save(any()); verify(tasks, never()).save(any()); verifyNoInteractions(events);
+        // Project admin can submit when namespace is ACTIVE.
+        scope("project", "project", "admin", false, "ACTIVE");
+        assertThat(reviews.submitReview(30L, "local", Map.of()).getSubmittedBy()).isEqualTo("local");
         assertThat(version.getStatus()).isEqualTo(SkillVersionStatus.PENDING_REVIEW);
         version.setStatus(SkillVersionStatus.DRAFT);
         responseStatus.set(403);
-        assertThatThrownBy(() -> reviews.submitReview(30L,"local",Map.of(),Set.of())).isInstanceOf(SlarkAssetAuthorizationFailure.class);
+        assertThatThrownBy(() -> reviews.submitReview(30L, "local", Map.of(), Set.of())).isInstanceOf(SlarkAssetAuthorizationFailure.class);
         assertThat(version.getStatus()).isEqualTo(SkillVersionStatus.DRAFT);
         responseStatus.set(200); namespace.setStatus(NamespaceStatus.FROZEN);
         int before = calls.get();
-        assertThatThrownBy(() -> reviews.submitReview(30L,"local",Map.of())).isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException.class);
+        assertThatThrownBy(() -> reviews.submitReview(30L, "local", Map.of())).isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException.class);
         assertThat(calls).hasValue(before);
-        verify(versions,times(1)).save(any()); verify(tasks,times(1)).save(any());
+        verify(versions, times(1)).save(any()); verify(tasks, times(1)).save(any());
     }
 
     @Test void actualApprovalRecordsSelfReviewerButCannotBypassScopeScanningOrFrozenNamespace() {
@@ -230,71 +303,70 @@ class SlarkAssetAuthorizationServiceTest {
         var tasks = mock(com.iflytek.skillhub.domain.review.ReviewTaskRepository.class);
         var namespaces = mock(NamespaceRepository.class);
         var events = mock(org.springframework.context.ApplicationEventPublisher.class);
-        var version = new SkillVersion(20L,"1.0.0","local");
-        org.springframework.test.util.ReflectionTestUtils.setField(version,"id",30L);
+        var version = new SkillVersion(20L, "1.0.0", "local");
+        org.springframework.test.util.ReflectionTestUtils.setField(version, "id", 30L);
         version.setStatus(SkillVersionStatus.PENDING_REVIEW);
         when(versions.findById(30L)).thenReturn(Optional.of(version));
-        var task = new ReviewTask(30L,20L,10L,"1.0.0","local");
-        org.springframework.test.util.ReflectionTestUtils.setField(task,"id",40L);
+        var task = new ReviewTask(30L, 20L, 10L, "1.0.0", "local");
+        org.springframework.test.util.ReflectionTestUtils.setField(task, "id", 40L);
         when(tasks.findById(40L)).thenReturn(Optional.of(task));
-        when(tasks.updateStatusWithVersion(eq(40L),any(),eq("local"),eq("approved"),anyInt())).thenReturn(1);
-        var namespace = new Namespace(binding.namespaceSlug(),"Project","local");
+        when(tasks.updateStatusWithVersion(eq(40L), any(), eq("local"), eq("approved"), anyInt())).thenReturn(1);
+        var namespace = new Namespace(binding.namespaceSlug(), "Project", "local");
         when(namespaces.findById(10L)).thenReturn(Optional.of(namespace));
         var instant = java.time.Instant.parse("2026-10-15T04:00:00Z");
-        var reviews = new com.iflytek.skillhub.domain.review.ReviewService(tasks,versions,skills,namespaces,checker,events,
-            new com.fasterxml.jackson.databind.ObjectMapper(),mock(com.iflytek.skillhub.domain.skill.service.SkillGovernanceService.class),
-            mock(com.iflytek.skillhub.domain.governance.GovernanceNotificationService.class),mock(jakarta.persistence.EntityManager.class),java.time.Clock.fixed(instant,java.time.ZoneOffset.UTC));
-        scope("project","project","member",true);
-        assertThatThrownBy(() -> reviews.approveReview(40L,"local","approved",Map.of(10L,NamespaceRole.OWNER),Set.of("SUPER_ADMIN")))
+        var reviews = new com.iflytek.skillhub.domain.review.ReviewService(tasks, versions, skills, namespaces, checker, events,
+                new com.fasterxml.jackson.databind.ObjectMapper(), mock(com.iflytek.skillhub.domain.skill.service.SkillGovernanceService.class),
+                mock(com.iflytek.skillhub.domain.governance.GovernanceNotificationService.class), mock(jakarta.persistence.EntityManager.class), java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC));
+        scope("project", "project", "member", true);
+        assertThatThrownBy(() -> reviews.approveReview(40L, "local", "approved", Map.of(10L, NamespaceRole.OWNER), Set.of("SUPER_ADMIN")))
                 .isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException.class);
-        scope("project","project","admin",false);
+        scope("project", "project", "admin", false);
         version.setStatus(SkillVersionStatus.SCANNING);
-        assertThatThrownBy(() -> reviews.approveReview(40L,"local","approved",Map.of(),Set.of()))
+        assertThatThrownBy(() -> reviews.approveReview(40L, "local", "approved", Map.of(), Set.of()))
                 .isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException.class);
         version.setStatus(SkillVersionStatus.PENDING_REVIEW); namespace.setStatus(NamespaceStatus.FROZEN);
-        assertThatThrownBy(() -> reviews.approveReview(40L,"local","approved",Map.of(),Set.of()))
+        assertThatThrownBy(() -> reviews.approveReview(40L, "local", "approved", Map.of(), Set.of()))
                 .isInstanceOf(com.iflytek.skillhub.domain.shared.exception.DomainBadRequestException.class);
-        verify(tasks,never()).updateStatusWithVersion(anyLong(),any(),anyString(),anyString(),anyInt());
-        verify(versions,never()).save(any()); verifyNoInteractions(events);
+        verify(tasks, never()).updateStatusWithVersion(anyLong(), any(), anyString(), anyString(), anyInt());
+        verify(versions, never()).save(any()); verifyNoInteractions(events);
         skill.setVisibility(SkillVisibility.NAMESPACE_ONLY);
-        // Isolated ACTIVE fixture exercises the reviewer policy; it does not activate a binding.
         namespace.setStatus(NamespaceStatus.ACTIVE);
-        var approved = reviews.approveReview(40L,"local","approved",Map.of(),Set.of());
+        var approved = reviews.approveReview(40L, "local", "approved", Map.of(), Set.of());
         assertThat(approved.getReviewedBy()).isEqualTo("local");
         assertThat(approved.getReviewedAt()).isEqualTo(instant);
         assertThat(version.getStatus()).isEqualTo(SkillVersionStatus.PUBLISHED);
-        verify(tasks).updateStatusWithVersion(40L,com.iflytek.skillhub.domain.review.ReviewTaskStatus.APPROVED,"local","approved",task.getVersion());
+        verify(tasks).updateStatusWithVersion(40L, com.iflytek.skillhub.domain.review.ReviewTaskStatus.APPROVED, "local", "approved", task.getVersion());
     }
 
     @Test void unreadableBindingOrMaintainerDatabaseNeverFallsBackToNativeOwner() {
         when(bindings.findByNamespaceId(10L)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("unavailable"));
         deniedLocally(503);
         assertThat(calls).hasValue(0);
-        doReturn(Optional.of(binding)).when(bindings).findByNamespaceId(10L);
-        when(maintainers.isActive(10L,20L,"subject","local")).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("unavailable"));
-        deniedLocally(503);
+        scope("project", "project", "member", false, "ACTIVE");
+        when(maintainers.isActive(10L, 20L, "subject", "local")).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("unavailable"));
+        assertThatThrownBy(() -> service.can(SlarkAssetAuthorization.Operation.READ_REVIEW, 10L, 20L, "local"))
+                .isInstanceOfSatisfying(SlarkAssetAuthorizationFailure.class, e -> assertThat(e.statusCode()).isEqualTo(503));
         assertThat(calls).hasValue(1);
     }
 
     @Test void projectPublicCandidateCannotBeSubmittedThroughEitherReviewOverload() {
-        when(maintainers.isActive(10L,20L,"subject","local")).thenReturn(true);
+        scope("project", "project", "admin", false, "ACTIVE");
         var versions = mock(SkillVersionRepository.class);
         var tasks = mock(com.iflytek.skillhub.domain.review.ReviewTaskRepository.class);
         var namespaces = mock(NamespaceRepository.class);
         var events = mock(org.springframework.context.ApplicationEventPublisher.class);
-        var version = new SkillVersion(20L,"1.0.0","local");
+        var version = new SkillVersion(20L, "1.0.0", "local");
         when(versions.findById(30L)).thenReturn(Optional.of(version));
-        when(namespaces.findById(10L)).thenReturn(Optional.of(new Namespace("project","Project","local")));
+        when(namespaces.findById(10L)).thenReturn(Optional.of(new Namespace("project", "Project", "local")));
         when(tasks.save(any())).thenAnswer(i -> i.getArgument(0));
-        var reviews = new com.iflytek.skillhub.domain.review.ReviewService(tasks,versions,skills,namespaces,checker,events,
-            new com.fasterxml.jackson.databind.ObjectMapper(),mock(com.iflytek.skillhub.domain.skill.service.SkillGovernanceService.class),
-            mock(com.iflytek.skillhub.domain.governance.GovernanceNotificationService.class),mock(jakarta.persistence.EntityManager.class),java.time.Clock.systemUTC());
-        assertThatThrownBy(() -> reviews.submitReview(30L,"local",Map.of()))
-            .isInstanceOf(SlarkAssetAuthorizationFailure.class);
-        assertThatThrownBy(() -> reviews.submitReview(30L,"local",Map.of(),Set.of("SUPER_ADMIN")))
-            .isInstanceOf(SlarkAssetAuthorizationFailure.class);
+        var reviews = new com.iflytek.skillhub.domain.review.ReviewService(tasks, versions, skills, namespaces, checker, events,
+                new com.fasterxml.jackson.databind.ObjectMapper(), mock(com.iflytek.skillhub.domain.skill.service.SkillGovernanceService.class),
+                mock(com.iflytek.skillhub.domain.governance.GovernanceNotificationService.class), mock(jakarta.persistence.EntityManager.class), java.time.Clock.systemUTC());
+        assertThatThrownBy(() -> reviews.submitReview(30L, "local", Map.of()))
+                .isInstanceOf(SlarkAssetAuthorizationFailure.class);
+        assertThatThrownBy(() -> reviews.submitReview(30L, "local", Map.of(), Set.of("SUPER_ADMIN")))
+                .isInstanceOf(SlarkAssetAuthorizationFailure.class);
         assertThat(version.getStatus()).isEqualTo(SkillVersionStatus.DRAFT);
-        verify(versions,never()).save(any()); verify(tasks,never()).save(any()); verifyNoInteractions(events);
+        verify(versions, never()).save(any()); verify(tasks, never()).save(any()); verifyNoInteractions(events);
     }
-
 }

@@ -50,13 +50,10 @@ public class SlarkAssetAuthorizationService implements SlarkAssetAuthorization {
             var facts = actor.facts();
             if (facts.scope().scopeKind().equals("personal"))
                 return Optional.of(facts.subject().equals(facts.scope().ownerId()));
-            boolean reviewer = facts.scope().scopeKind().equals("public") ? facts.platformAdmin()
-                    : "owner".equals(facts.membershipRole()) || "admin".equals(facts.membershipRole());
+            boolean tierAdmin = isTierMaintainer(facts);
             return Optional.of(switch (operation) {
-                case CREATE -> true;
-                case REVIEW -> reviewer;
-                case SUBMIT -> maintainers.isActive(namespaceId, skillId, facts.subject(), actor.localUserId());
-                case READ_REVIEW -> reviewer || (skillId != null && maintainers.isActive(namespaceId, skillId, facts.subject(), actor.localUserId()));
+                case CREATE, SUBMIT, REVIEW -> tierAdmin;
+                case READ_REVIEW -> tierAdmin || (skillId != null && maintainers.isActive(namespaceId, skillId, facts.subject(), actor.localUserId()));
             });
         } catch (SlarkAssetAuthorizationFailure failure) { throw failure; }
         catch (Exception unavailable) { throw SlarkAssetAuthorizationFailure.unavailable(); }
@@ -83,9 +80,20 @@ public class SlarkAssetAuthorizationService implements SlarkAssetAuthorization {
             if (binding.isEmpty()) return;
             if (!localUserId.equals(skill.getOwnerId())) throw SlarkAssetAuthorizationFailure.denied();
             var actor = resolve(binding.get(), localUserId);
+            if (!isTierMaintainer(actor.facts())) throw SlarkAssetAuthorizationFailure.denied();
             maintainers.initializeCreator(skill.getNamespaceId(), skill.getId(), actor.facts().subject(), actor.localUserId());
         } catch (SlarkAssetAuthorizationFailure failure) { throw failure; }
         catch (Exception unavailable) { throw SlarkAssetAuthorizationFailure.unavailable(); }
+    }
+
+    private static boolean isTierMaintainer(SlarkScopeAuthorityClient.Facts facts) {
+        return switch (facts.scope().scopeKind()) {
+            case "personal" -> facts.subject().equals(facts.scope().ownerId());
+            case "public" -> facts.platformAdmin();
+            case "organization", "project" ->
+                    "owner".equals(facts.membershipRole()) || "admin".equals(facts.membershipRole());
+            default -> false;
+        };
     }
 
     private record Actor(String localUserId, SlarkScopeAuthorityClient.Facts facts) {}

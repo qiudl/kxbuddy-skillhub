@@ -17,6 +17,8 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Exact service-only POST chain. Neither native user auth nor browser CSRF exemptions are widened. */
@@ -25,13 +27,22 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class SlarkNamespaceProvisionConfiguration {
     @Bean SlarkNamespaceProvisionSettings slarkNamespaceProvisionSettings(SlarkBridgeSettings bridge,
             @Value("${skillhub.auth.slark.registry-id}") String registryId,
-            @Value("${skillhub.auth.slark.provision-token}") String token) {
-        return SlarkNamespaceProvisionSettings.from(bridge, registryId, token);
+            @Value("${skillhub.auth.slark.provision-token}") String token,
+            @Value("${skillhub.auth.slark.controlled-activation-enabled:false}") boolean controlledActivationEnabled,
+            @Value("${skillhub.auth.slark.release-commit:}") String releaseCommit,
+            @Value("${skillhub.auth.slark.image-digest:}") String imageDigest) {
+        return SlarkNamespaceProvisionSettings.from(bridge, registryId, token,
+                controlledActivationEnabled, releaseCommit, imageDigest);
     }
     @Bean @Order(-2)
     SecurityFilterChain slarkNamespaceProvisionChain(HttpSecurity http, SlarkNamespaceProvisionSettings settings) throws Exception {
         byte[] expected = ("Bearer " + settings.token()).getBytes(StandardCharsets.UTF_8);
-        http.securityMatcher(new AntPathRequestMatcher("/api/v1/internal/slark/namespaces/provision", "POST"))
+        RequestMatcher provisionMatcher = new AntPathRequestMatcher("/api/v1/internal/slark/namespaces/provision", "POST");
+        RequestMatcher matcher = settings.controlledActivationEnabled()
+                ? new OrRequestMatcher(provisionMatcher,
+                        new AntPathRequestMatcher("/api/v1/internal/slark/namespaces/transition", "POST"))
+                : provisionMatcher;
+        http.securityMatcher(matcher)
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                 .csrf(csrf -> csrf.disable()).requestCache(cache -> cache.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

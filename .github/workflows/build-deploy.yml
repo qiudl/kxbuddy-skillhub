@@ -1,0 +1,108 @@
+# KXBuddy SkillHub Build & Push (GitHub Actions -> GHCR)
+# Builds linux/amd64 images for kxbuddy-skillhub-server and kxbuddy-skillhub-web,
+# embeds RELEASE_COMMIT, and outputs immutable image digests for controlled activation.
+
+name: KXBuddy SkillHub Build & Push
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      push_images:
+        description: 'Push images to GHCR (true/false)'
+        required: false
+        default: 'true'
+        type: string
+
+concurrency:
+  group: kxbuddy-skillhub-build-${{ github.event_name == 'push' && 'main' || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: build-and-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      release_commit: ${{ steps.meta.outputs.release_commit }}
+      server_image_digest: ${{ steps.build-server.outputs.digest }}
+      web_image_digest: ${{ steps.build-web.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve image metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          OWNER_LC="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          RELEASE_COMMIT="$(git rev-parse HEAD)"
+          SHORT_SHA="$(git rev-parse --short=9 HEAD)"
+          PUSH_FLAG="${{ inputs.push_images || 'true' }}"
+          echo "owner_lc=${OWNER_LC}" >> "$GITHUB_OUTPUT"
+          echo "release_commit=${RELEASE_COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "push_flag=${PUSH_FLAG}" >> "$GITHUB_OUTPUT"
+          echo "server_image=ghcr.io/${OWNER_LC}/kxbuddy-skillhub-server" >> "$GITHUB_OUTPUT"
+          echo "web_image=ghcr.io/${OWNER_LC}/kxbuddy-skillhub-web" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.meta.outputs.push_flag == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push server image
+        id: build-server
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          file: server/Dockerfile
+          platforms: linux/amd64
+          push: ${{ steps.meta.outputs.push_flag == 'true' }}
+          tags: |
+            ${{ steps.meta.outputs.server_image }}:sha-${{ steps.meta.outputs.short_sha }}
+            ${{ steps.meta.outputs.server_image }}:latest
+          build-args: |
+            RELEASE_COMMIT=${{ steps.meta.outputs.release_commit }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.release_commit }}
+          cache-from: type=gha,scope=skillhub-server
+          cache-to: type=gha,mode=max,scope=skillhub-server
+
+      - name: Build and push web image
+        id: build-web
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          file: web/Dockerfile
+          platforms: linux/amd64
+          push: ${{ steps.meta.outputs.push_flag == 'true' }}
+          tags: |
+            ${{ steps.meta.outputs.web_image }}:sha-${{ steps.meta.outputs.short_sha }}
+            ${{ steps.meta.outputs.web_image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.meta.outputs.release_commit }}
+          cache-from: type=gha,scope=skillhub-web
+          cache-to: type=gha,mode=max,scope=skillhub-web
+
+      - name: Publish build summary
+        run: |
+          {
+            echo "### KXBuddy SkillHub Images"
+            echo "- Release Commit: \`${{ steps.meta.outputs.release_commit }}\`"
+            echo "- Server: \`${{ steps.meta.outputs.server_image }}:sha-${{ steps.meta.outputs.short_sha }}\` (\`${{ steps.build-server.outputs.digest }}\`)"
+            echo "- Web: \`${{ steps.meta.outputs.web_image }}:sha-${{ steps.meta.outputs.short_sha }}\` (\`${{ steps.build-web.outputs.digest }}\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
