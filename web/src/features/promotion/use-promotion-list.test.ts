@@ -118,4 +118,40 @@ describe('usePromotionList', () => {
       sortDirection: 'DESC',
     }])
   })
+
+  it('forwards targetNamespaceId and mine scope filters when provided', async () => {
+    usePromotionList({ status: 'PENDING', targetNamespaceId: 42 })
+    const nsOptions = mocks.useQuery.mock.calls[0]?.[0] as { queryKey: unknown; queryFn: () => Promise<PagedResponse<PromotionTask>> }
+    expect(nsOptions.queryKey).toEqual(['promotions', {
+      status: 'PENDING',
+      page: 0,
+      size: 20,
+      sortBy: undefined,
+      sortDirection: undefined,
+      targetNamespaceId: 42,
+    }])
+    await nsOptions.queryFn()
+    expect(mocks.promotionList).toHaveBeenCalledWith({
+      status: 'PENDING',
+      page: 0,
+      size: 20,
+      sortBy: undefined,
+      sortDirection: undefined,
+      targetNamespaceId: 42,
+    })
+
+    mocks.useQuery.mockClear()
+    mocks.promotionList.mockClear()
+    usePromotionList({ status: 'APPROVED', mine: true })
+    const mineOptions = mocks.useQuery.mock.calls[0]?.[0] as { queryKey: unknown; queryFn: () => Promise<PagedResponse<PromotionTask>> }
+    await mineOptions.queryFn()
+    expect(mocks.promotionList).toHaveBeenCalledWith({
+      status: 'APPROVED',
+      page: 0,
+      size: 20,
+      sortBy: undefined,
+      sortDirection: undefined,
+      mine: true,
+    })
+  })
 })

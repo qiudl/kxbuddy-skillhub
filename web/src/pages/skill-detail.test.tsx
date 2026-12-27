@@ -20,6 +20,7 @@ const useSkillFilesMock = vi.fn()
 const useSkillReadmeMock = vi.fn()
 const useSkillFileMock = vi.fn()
 const usePromotionSourceStateMock = vi.fn()
+const usePromotionSourceTargetsMock = vi.fn()
 const submitPromotionMock = vi.fn()
 const submitRevocationMock = vi.fn()
 const directRevocationMock = vi.fn()
@@ -235,6 +236,7 @@ vi.mock('@/shared/hooks/use-label-queries', () => ({
 vi.mock('@/shared/hooks/use-user-queries', () => ({
   useSubmitPromotion: () => ({ mutateAsync: submitPromotionMock, isPending: false }),
   usePromotionSourceState: (...args: unknown[]) => usePromotionSourceStateMock(...args),
+  usePromotionSourceTargets: (...args: unknown[]) => usePromotionSourceTargetsMock(...args),
 }))
 
 vi.mock('@/features/promotion/use-promotion-revocations', () => ({
@@ -294,6 +296,7 @@ describe('SkillDetailPage', () => {
     directRevocationMock.mockReset()
     useRevocationHistoryMock.mockReturnValue({ data: [], isLoading: false, error: null })
     usePromotionSourceStateMock.mockReturnValue({ data: undefined, isLoading: false, error: null })
+    usePromotionSourceTargetsMock.mockReturnValue({ data: undefined, isLoading: false, error: null })
     searchMock.value = { returnTo: '/dashboard/skills', version: undefined }
     navigateMock.mockReset()
     useSkillFilesMock.mockReset()
@@ -473,6 +476,78 @@ describe('SkillDetailPage', () => {
     const dialog = screen.getByRole('dialog', { name: 'skillDetail.revocationConfirmTitle' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'skillDetail.directRevocation' }))
     await waitFor(() => expect(directRevocationMock).toHaveBeenCalledWith({ sourceSkillId: 1, reason: '' }))
+  })
+
+  it('opens the tiered upward promotion dialog when Slark single-hop targets are available', async () => {
+    routeParams.namespace = 'u-alice'
+    useSkillDetailMock.mockReturnValue({
+      data: createSkill({ namespace: 'u-alice', canManageLifecycle: true, canSubmitPromotion: true }),
+      isLoading: false,
+      isFetching: false,
+      error: null,
+    })
+    usePromotionSourceTargetsMock.mockReturnValue({
+      data: {
+        sourceSkillId: 1,
+        sourceScopeKind: 'personal',
+        targets: [
+          {
+            targetNamespaceId: 501,
+            targetScopeKind: 'project',
+            targetDisplayName: 'KXBuddy Project',
+            targetNamespaceSlug: 'p-kxbuddy',
+            actorTargetRole: 'member',
+            state: 'INITIAL',
+            targetSkillId: null,
+            currentTargetVersion: null,
+            pendingPromotionId: null,
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    })
+    submitPromotionMock.mockResolvedValue(undefined)
+
+    render(<SkillDetailPage />)
+
+    expect(screen.getByText('promotions.shareUpwardTitle')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'promotions.openShareDialogButton' }))
+    const dialog = screen.getByRole('dialog', { name: 'promotions.dialogTitle' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'promotions.submitShareButton' }))
+    await waitFor(() =>
+      expect(submitPromotionMock).toHaveBeenCalledWith({
+        sourceSkillId: 1,
+        sourceVersionId: 10,
+        targetNamespaceId: 501,
+      }),
+    )
+  })
+
+  it('displays promoted_from provenance badge on promoted versions in the versions tab', () => {
+    useSkillVersionsMock.mockReturnValue({
+      data: [
+        {
+          id: 20,
+          version: '2.0.0',
+          status: 'PUBLISHED',
+          changelog: 'Promoted snapshot',
+          fileCount: 2,
+          totalSize: 512,
+          publishedAt: '2026-12-27T00:00:00Z',
+          downloadAvailable: true,
+          promotedFromSkillId: 7,
+          promotedFromVersionId: 14,
+          promotedFromScopeKind: 'project',
+          promotedByRequestId: 99,
+        },
+      ],
+    })
+
+    render(<SkillDetailPage />)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'skillDetail.tabVersions' }))
+    expect(screen.getByText('promotions.promotedFromTierBadge')).toBeTruthy()
   })
 
   it('loads the exact version requested by a Suite member link', () => {

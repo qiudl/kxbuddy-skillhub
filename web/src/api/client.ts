@@ -23,6 +23,7 @@ import type {
   PromotionStatus,
   PromotionTask,
   PromotionSourceState,
+  PromotionSourceTargets,
   PromotionRevocation,
   AuditLogItem,
   SkillSummary,
@@ -1051,8 +1052,13 @@ export const reviewApi = {
 }
 
 export const promotionApi = {
-  async getSourceState(sourceSkillId: number): Promise<PromotionSourceState> {
-    return fetchJson<PromotionSourceState>(`${WEB_API_PREFIX}/promotions/source/${sourceSkillId}/state`)
+  async getSourceState(sourceSkillId: number, targetNamespaceId?: number): Promise<PromotionSourceState> {
+    const query = targetNamespaceId !== undefined ? `?targetNamespaceId=${encodeURIComponent(String(targetNamespaceId))}` : ''
+    return fetchJson<PromotionSourceState>(`${WEB_API_PREFIX}/promotions/source/${sourceSkillId}/state${query}`)
+  },
+
+  async getSourceTargets(sourceSkillId: number): Promise<PromotionSourceTargets> {
+    return fetchJson<PromotionSourceTargets>(`${WEB_API_PREFIX}/promotions/source/${sourceSkillId}/targets`)
   },
 
   async submit(request: { sourceSkillId: number; sourceVersionId: number; targetNamespaceId: number }): Promise<void> {
@@ -1065,9 +1071,23 @@ export const promotionApi = {
     })
   },
 
-  async list(params: { status?: PromotionStatus; page?: number; size?: number; sortBy?: PromotionSortBy; sortDirection?: PromotionSortDirection }) {
+  async list(params: {
+    status?: PromotionStatus
+    targetNamespaceId?: number
+    mine?: boolean
+    page?: number
+    size?: number
+    sortBy?: PromotionSortBy
+    sortDirection?: PromotionSortDirection
+  }) {
     const searchParams = new URLSearchParams()
     searchParams.set('status', params.status ?? 'PENDING')
+    if (params.targetNamespaceId !== undefined) {
+      searchParams.set('targetNamespaceId', String(params.targetNamespaceId))
+    }
+    if (params.mine) {
+      searchParams.set('mine', 'true')
+    }
     searchParams.set('page', String(params.page ?? 0))
     searchParams.set('size', String(params.size ?? 20))
     if (params.sortBy) {

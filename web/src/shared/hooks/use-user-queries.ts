@@ -22,12 +22,12 @@ async function getMySubscriptionsPage(params: { page?: number; size?: number } =
   return meApi.getSubscriptionsPage(params)
 }
 
-async function submitPromotion(params: { sourceSkillId: number; sourceVersionId: number }): Promise<void> {
-  const globalNamespace = await namespaceApi.getDetail('global')
+async function submitPromotion(params: { sourceSkillId: number; sourceVersionId: number; targetNamespaceId?: number }): Promise<void> {
+  const targetNamespaceId = params.targetNamespaceId ?? (await namespaceApi.getDetail('global')).id
   await promotionApi.submit({
     sourceSkillId: params.sourceSkillId,
     sourceVersionId: params.sourceVersionId,
-    targetNamespaceId: globalNamespace.id,
+    targetNamespaceId,
   })
 }
 
@@ -79,6 +79,7 @@ export function useSubmitPromotion() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['promotions'] })
       queryClient.invalidateQueries({ queryKey: ['promotion-source-state'] })
+      queryClient.invalidateQueries({ queryKey: ['promotion-source-targets'] })
       queryClient.invalidateQueries({ queryKey: ['governance'] })
       queryClient.invalidateQueries({ queryKey: ['skills'] })
     },
@@ -89,6 +90,14 @@ export function usePromotionSourceState(sourceSkillId: number, enabled: boolean)
   return useQuery({
     queryKey: ['promotion-source-state', sourceSkillId],
     queryFn: () => promotionApi.getSourceState(sourceSkillId),
+    enabled,
+  })
+}
+
+export function usePromotionSourceTargets(sourceSkillId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['promotion-source-targets', sourceSkillId],
+    queryFn: () => promotionApi.getSourceTargets(sourceSkillId),
     enabled,
   })
 }
