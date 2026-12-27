@@ -267,6 +267,30 @@ class SkillControllerTest {
     }
 
     @Test
+    void listVersionsShouldExposePromotionProvenance() throws Exception {
+        SkillVersion version = new SkillVersion(1L, "2.0.0", "owner-1");
+        version.setPromotedFromSkillId(77L);
+        version.setPromotedFromVersionId(88L);
+        version.setPromotedFromScopeKind("project");
+        version.setPromotedByRequestId(99L);
+        when(skillQueryService.listVersions(
+                eq("org-acme"),
+                eq("demo"),
+                eq((String) null),
+                eq(Map.<Long, NamespaceRole>of()),
+                any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(version)));
+        when(skillQueryService.isDownloadAvailable(version)).thenReturn(true);
+
+        mockMvc.perform(get("/api/v1/skills/org-acme/demo/versions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[0].promotedFromSkillId").value(77))
+                .andExpect(jsonPath("$.data.items[0].promotedFromVersionId").value(88))
+                .andExpect(jsonPath("$.data.items[0].promotedFromScopeKind").value("project"))
+                .andExpect(jsonPath("$.data.items[0].promotedByRequestId").value(99));
+    }
+
+    @Test
     void compareVersionsShouldReturnStructuredDiffEnvelope() throws Exception {
         when(skillQueryService.compareVersions(
                 eq("team"),

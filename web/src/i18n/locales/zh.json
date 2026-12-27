@@ -220,9 +220,18 @@
         "copied": "已复制",
         "copyErrorTitle": "复制失败",
         "modes": {
-          "agent": { "title": "Agent 自动接入", "description": "配置一次 Registry，按需发现技能" },
-          "cli": { "title": "CLI 命令行", "description": "搜索、获取和发布技能" },
-          "web": { "title": "Web 界面", "description": "可视化浏览、阅读并下载技能" }
+          "agent": {
+            "title": "Agent 自动接入",
+            "description": "配置一次 Registry，按需发现技能"
+          },
+          "cli": {
+            "title": "CLI 命令行",
+            "description": "搜索、获取和发布技能"
+          },
+          "web": {
+            "title": "Web 界面",
+            "description": "可视化浏览、阅读并下载技能"
+          }
         },
         "agent": {
           "tablist": "Agent 接入演示",
@@ -235,12 +244,19 @@
           "instructionSuffix": "，并按照说明完成 SkillHub Skills Registry 的配置。",
           "copyInstruction": "复制指令",
           "copyErrorDescription": "请手动选择并复制这条 Registry 配置指令。",
-          "steps": { "read": "读取文档", "configure": "配置 Registry", "discover": "按需发现技能" },
+          "steps": {
+            "read": "读取文档",
+            "configure": "配置 Registry",
+            "discover": "按需发现技能"
+          },
           "prompt": "帮我查下合肥今天的天气",
           "discovery": {
-            "intentTitle": "识别任务意图", "intentDescription": "需要实时天气与出行建议",
-            "searchTitle": "检索 SkillHub Registry", "searchDescription": "匹配 @global/weather · v1.3.0",
-            "readTitle": "读取技能说明", "readDescription": "确认输入格式和调用方式"
+            "intentTitle": "识别任务意图",
+            "intentDescription": "需要实时天气与出行建议",
+            "searchTitle": "检索 SkillHub Registry",
+            "searchDescription": "匹配 @global/weather · v1.3.0",
+            "readTitle": "读取技能说明",
+            "readDescription": "确认输入格式和调用方式"
           },
           "answerLead": "合肥今天多云，26°C",
           "answerTail": "，下午可能有短时阵雨，外出建议携带雨具。"
@@ -254,12 +270,21 @@
           "docs": "CLI 文档"
         },
         "web": {
-          "marketplace": "技能市场", "publicSkills": "公开技能", "search": "搜索技能",
-          "status": "公开 · 可用", "summary": "查询实时天气、未来预报和出行信息",
-          "download": "下载 ZIP", "readTitle": "先阅读，再使用",
+          "marketplace": "技能市场",
+          "publicSkills": "公开技能",
+          "search": "搜索技能",
+          "status": "公开 · 可用",
+          "summary": "查询实时天气、未来预报和出行信息",
+          "download": "下载 ZIP",
+          "readTitle": "先阅读，再使用",
           "readDescription": "阅读 SKILL.md 中的用途、输入要求和执行方式，确认适合当前任务后再获取完整技能包。",
-          "version": "版本", "files": "文件", "format": "格式",
-          "browse": "浏览与搜索", "preview": "内容预览", "versions": "文件与版本", "favorites": "收藏和订阅"
+          "version": "版本",
+          "files": "文件",
+          "format": "格式",
+          "browse": "浏览与搜索",
+          "preview": "内容预览",
+          "versions": "文件与版本",
+          "favorites": "收藏和订阅"
         }
       }
     }
@@ -469,7 +494,7 @@
     "viewSubscriptions": "查看我的订阅",
     "mySkillsTitle": "我的技能",
     "openMySkills": "查看我的技能",
-    "mySkillsPreviewDescription": "展示最近的 5 个技能，可进入详情或前往\u201C我的技能\u201D查看全部。",
+    "mySkillsPreviewDescription": "展示最近的 5 个技能，可进入详情或前往“我的技能”查看全部。",
     "mySkillsPreviewEmpty": "你还没有发布任何技能",
     "credentials": "访问凭证",
     "openTokens": "查看 API Tokens",
@@ -499,7 +524,8 @@
     "reviewProgress": "我的审核进度",
     "admin": "管理员",
     "governance": "审核与治理",
-    "reports": "举报管理"
+    "reports": "举报管理",
+    "promotions": "向上分享与审核"
   },
   "overview": {
     "mySkills": "我的技能",
@@ -779,7 +805,11 @@
     "tabRevocationHistory": "撤销历史",
     "revocationEmpty": "暂无撤销申请",
     "revocationHistoryEmpty": "暂无已处理的撤销记录",
-    "revocationStatus": { "PENDING": "待审核", "APPROVED": "已撤销", "REJECTED": "已拒绝" },
+    "revocationStatus": {
+      "PENDING": "待审核",
+      "APPROVED": "已撤销",
+      "REJECTED": "已拒绝"
+    },
     "revocationActors": "申请人 {{submitter}} · 审核人 {{reviewer}}",
     "revocationReviewComment": "审核意见：{{comment}}",
     "revocationLoadError": "无法读取撤销申请，请稍后重试。",
@@ -813,7 +843,38 @@
     "fileCountTag": "{{count}} 个文件",
     "packageSizeTag": "{{size}}",
     "downloadCountTag": "{{value}} 次下载",
-    "starCountTag": "{{value}} 个星标"
+    "starCountTag": "{{value}} 个星标",
+    "scopePersonal": "个人技能",
+    "scopeProject": "项目技能",
+    "scopeOrganization": "企业技能",
+    "scopePublic": "公共技能",
+    "dialogTitle": "向上分享技能",
+    "dialogDescription": "选择要向上分享的 {{skill}} 版本与目标空间，提交后需由目标空间管理员审核通过方可上架。",
+    "singleHopHint": "仅支持逐级单跳向上分享",
+    "safeSnapshotNotice": "前置门禁：所选版本需通过 SAFE 安全扫描。审核通过后将在目标空间创建不可变快照（Copy-on-Promote），源版本后续迭代不影响目标已上架版本。",
+    "noEligibleVersion": "暂无可向上分享的版本，请先上传并通过安全扫描。",
+    "selectTargetLabel": "选择目标空间",
+    "targetStateInitial": "未分享",
+    "targetStatePending": "审核中",
+    "targetStateUpdate": "已上架 · 可提审升级",
+    "targetCurrentVersionLabel": "目标空间当前已上架：v{{version}}",
+    "targetCurrentVersionShort": "已上架 v{{version}}",
+    "submitShareButton": "提交向上分享",
+    "submitUpgradeButton": "提交版本升级",
+    "shareUpwardTitle": "向上分享",
+    "shareUpwardSummary": "当前可向 {{count}} 个上级空间发起单跳分享或版本升级。",
+    "moreTargetsHint": "还有 {{count}} 个可选目标空间，点击下方按钮查看全部。",
+    "openShareDialogButton": "选择目标并向上分享",
+    "tieredSubmitSuccessTitle": "已提交向上分享申请",
+    "tieredSubmitSuccessDescription": "已将 {{skill}} v{{version}} 提交至 {{target}} 等待审核。",
+    "scanNotSafeTitle": "安全扫描未通过",
+    "scanNotSafeDescription": "仅通过 SAFE 安全扫描的版本才能向上分享，请先完成安全扫描。",
+    "promotedFromTierBadge": "晋升自 {{tier}}",
+    "promotedSnapshotBadge": "晋升快照",
+    "provenanceVersionTag": "来源快照 v{{version}}",
+    "queueScopeLabel": "审核队列范围",
+    "scopeAllQueue": "全部审核队列",
+    "scopeMySubmissions": "我提交的分享"
   },
   "adminUsers": {
     "title": "用户管理",
@@ -1268,7 +1329,11 @@
     "revocationHistoryItem": "{{date}} · {{status}}",
     "revocationHistoryLoading": "正在读取撤销记录…",
     "revocationHistoryError": "无法读取撤销记录，请稍后重试。",
-    "revocationStatus": { "PENDING": "待审核", "APPROVED": "已撤销", "REJECTED": "已拒绝" },
+    "revocationStatus": {
+      "PENDING": "待审核",
+      "APPROVED": "已撤销",
+      "REJECTED": "已拒绝"
+    },
     "promotionConfirmTitle": "确认提交提升申请",
     "promotionConfirmDescription": "确认将“{{skill}}”的 v{{version}} 提交为提升到全局空间的申请吗？",
     "promotionSuccessTitle": "提升申请已提交",

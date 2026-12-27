@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ArrowRight } from 'lucide-react'
+import { useMyNamespaces } from '@/features/namespace/use-my-namespaces'
+import { getPromotionScopeLabelKey } from '@/features/promotion/promotion-scope'
 import { useApprovePromotion, usePromotionList, useRejectPromotion } from '@/features/promotion/use-promotion-list'
 import { useAdminPromotionRevocationHistory, useApprovePromotionRevocation, usePendingPromotionRevocations, useRejectPromotionRevocation } from '@/features/promotion/use-promotion-revocations'
 import { ConfirmDialog } from '@/shared/components/confirm-dialog'
@@ -22,10 +25,14 @@ import {
 } from '@/shared/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/shared/ui/tabs'
 import type { PagedResponse, PromotionTask } from '@/api/types'
-import type { PromotionSortDirection, PromotionStatus } from '@/features/promotion/use-promotion-list'
+import type { PromotionListParams, PromotionSortDirection, PromotionStatus } from '@/features/promotion/use-promotion-list'
 
 type HistoryPromotionStatus = Extract<PromotionStatus, 'APPROVED' | 'REJECTED'>
 type PromotionPage = PagedResponse<PromotionTask>
+type PromotionQueueScope =
+  | { kind: 'all' }
+  | { kind: 'mine' }
+  | { kind: 'namespace'; namespaceId: number }
 
 const PAGE_SIZE = 20
 
@@ -94,10 +101,37 @@ function useClampPromotionPage(data: PromotionPage | undefined, page: number, on
   }, [data, onPageChange, page])
 }
 
+function PromotionTierBadge({ item }: { item: PromotionTask }) {
+  const { t } = useTranslation()
+  const sourceKey = getPromotionScopeLabelKey(item.sourceScopeKind)
+  const targetKey = getPromotionScopeLabelKey(item.targetScopeKind)
+  if (!sourceKey || !targetKey) {
+    return null
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-secondary/60 px-2.5 py-0.5 text-xs font-medium text-foreground">
+      <span>{t(sourceKey)}</span>
+      <ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+      <span className="text-primary">{t(targetKey)}</span>
+    </span>
+  )
+}
+
+function buildScopeQueryParams(scope: PromotionQueueScope): Pick<PromotionListParams, 'targetNamespaceId' | 'mine'> {
+  if (scope.kind === 'mine') {
+    return { mine: true }
+  }
+  if (scope.kind === 'namespace') {
+    return { targetNamespaceId: scope.namespaceId }
+  }
+  return {}
+}
+
 function PendingPromotionCard({
   item,
   comment,
   isMutating,
+  readOnly,
   onCommentChange,
   onApprove,
   onReject,
@@ -105,6 +139,7 @@ function PendingPromotionCard({
   item: PromotionTask
   comment: string
   isMutating: boolean
+  readOnly?: boolean
   onCommentChange: (value: string) => void
   onApprove: () => void
   onReject: () => void
@@ -115,7 +150,10 @@ function PendingPromotionCard({
     <Card className="space-y-4 p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-1">
-          <span className="text-xs font-semibold text-primary">{t(item.requestKind === 'UPDATE' ? 'promotions.kindUpdate' : 'promotions.kindInitial')}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-primary">{t(item.requestKind === 'UPDATE' ? 'promotions.kindUpdate' : 'promotions.kindInitial')}</span>
+            <PromotionTierBadge item={item} />
+          </div>
           <h3 className="break-words font-heading text-base font-semibold text-foreground">{item.sourceSkillDisplayName}</h3>
           <p className="break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">{promotionCoordinate(item)}</p>
         </div>
@@ -128,6 +166,9 @@ function PendingPromotionCard({
       ) : null}
       <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
         <span>{t('promotions.versionTag', { version: item.sourceVersion })}</span>
+        {item.promotedFromVersion && (
+          <span>{t('promotions.provenanceVersionTag', { version: item.promotedFromVersion })}</span>
+        )}
         {item.requestKind === 'UPDATE' && (
           <span>{t('promotions.targetVersionTag', { version: item.targetCurrentVersion ?? t('promotions.emptyValue') })}</span>
         )}
@@ -142,26 +183,43 @@ function PendingPromotionCard({
           {t('promotions.updateReviewHint')}
         </p>
       )}
-      <Input
-        placeholder={t('promotions.commentPlaceholder')}
-        value={comment}
-        onChange={(event) => onCommentChange(event.target.value)}
-      />
-      <div className="flex flex-wrap gap-3">
-        <Button onClick={onApprove} disabled={isMutating}>
-          {t('promotions.approve')}
-        </Button>
-        <Button variant="destructive" onClick={onReject} disabled={isMutating}>
-          {t('promotions.reject')}
-        </Button>
-      </div>
+      {!readOnly && (
+        <>
+          <Input
+            placeholder={t('promotions.commentPlaceholder')}
+            value={comment}
+            onChange={(event) => onCommentChange(event.target.value)}
+          />
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={onApprove} disabled={isMutating}>
+              {t('promotions.approve')}
+            </Button>
+            <Button variant="destructive" onClick={onReject} disabled={isMutating}>
+              {t('promotions.reject')}
+            </Button>
+          </div>
+        </>
+      )}
     </Card>
   )
 }
 
-function PendingPromotionList({ page, onPageChange }: { page: number; onPageChange: (page: number) => void }) {
+function PendingPromotionList({
+  scope,
+  page,
+  onPageChange,
+}: {
+  scope: PromotionQueueScope
+  page: number
+  onPageChange: (page: number) => void
+}) {
   const { t } = useTranslation()
-  const { data, isLoading } = usePromotionList({ status: 'PENDING', page, size: PAGE_SIZE })
+  const { data, isLoading } = usePromotionList({
+    status: 'PENDING',
+    page,
+    size: PAGE_SIZE,
+    ...buildScopeQueryParams(scope),
+  })
   const approveMutation = useApprovePromotion()
   const rejectMutation = useRejectPromotion()
   const [commentById, setCommentById] = useState<Record<number, string>>({})
@@ -176,6 +234,7 @@ function PendingPromotionList({ page, onPageChange }: { page: number; onPageChan
   }
 
   const isMutating = approveMutation.isPending || rejectMutation.isPending
+  const readOnly = scope.kind === 'mine'
   return (
     <div className="space-y-4">
       {data.items.map((item) => (
@@ -184,6 +243,7 @@ function PendingPromotionList({ page, onPageChange }: { page: number; onPageChan
           item={item}
           comment={commentById[item.id] ?? ''}
           isMutating={isMutating}
+          readOnly={readOnly}
           onCommentChange={(value) => setCommentById((prev) => ({ ...prev, [item.id]: value }))}
           onApprove={() => approveMutation.mutate({ id: item.id, comment: commentById[item.id] })}
           onReject={() => rejectMutation.mutate({ id: item.id, comment: commentById[item.id] })}
@@ -299,12 +359,14 @@ function RevocationHistoryList() {
 }
 
 function PromotionHistoryTable({
+  scope,
   status,
   sortDirection,
   page,
   onPageChange,
   onToggleSort,
 }: {
+  scope: PromotionQueueScope
   status: HistoryPromotionStatus
   sortDirection: PromotionSortDirection
   page: number
@@ -318,6 +380,7 @@ function PromotionHistoryTable({
     size: PAGE_SIZE,
     sortBy: 'reviewedAt',
     sortDirection,
+    ...buildScopeQueryParams(scope),
   })
   const nextDirection = sortDirection === 'DESC' ? 'ASC' : 'DESC'
   const sortLabel = nextDirection === 'ASC' ? t('promotions.sortReviewedTimeAsc') : t('promotions.sortReviewedTimeDesc')
@@ -369,10 +432,13 @@ function PromotionHistoryTable({
             return (
               <TableRow key={item.id}>
                 <TableCell>
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-1">
                     <div className="break-words font-medium text-foreground">{item.sourceSkillDisplayName}</div>
-                    <div className="text-xs text-primary">{t(item.requestKind === 'UPDATE' ? 'promotions.kindUpdate' : 'promotions.kindInitial')}</div>
-                    <div className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{sourceCoordinate(item)}</div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-primary">{t(item.requestKind === 'UPDATE' ? 'promotions.kindUpdate' : 'promotions.kindInitial')}</span>
+                      <PromotionTierBadge item={item} />
+                    </div>
+                    <div className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{promotionCoordinate(item)}</div>
                   </div>
                 </TableCell>
                 <TableCell>{t('promotions.versionTag', { version: item.sourceVersion })}</TableCell>
@@ -407,6 +473,12 @@ function PromotionHistoryTable({
  */
 export function PromotionsPage() {
   const { t } = useTranslation()
+  const { data: myNamespaces } = useMyNamespaces()
+  const managedNamespaces = useMemo(
+    () => (myNamespaces ?? []).filter((ns) => ns.currentUserRole === 'OWNER' || ns.currentUserRole === 'ADMIN'),
+    [myNamespaces],
+  )
+  const [scope, setScope] = useState<PromotionQueueScope>({ kind: 'all' })
   const [pages, setPages] = useState<Record<PromotionStatus, number>>({
     PENDING: 0,
     APPROVED: 0,
@@ -428,9 +500,46 @@ export function PromotionsPage() {
     setPages((current) => ({ ...current, [status]: page }))
   }
 
+  function changeScope(nextScope: PromotionQueueScope) {
+    setScope(nextScope)
+    setPages({ PENDING: 0, APPROVED: 0, REJECTED: 0 })
+  }
+
   return (
     <div className="space-y-8 animate-fade-up">
       <DashboardPageHeader title={t('promotions.title')} subtitle={t('promotions.subtitle')} />
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('promotions.queueScopeLabel')}>
+        <Button
+          type="button"
+          size="sm"
+          variant={scope.kind === 'all' ? 'default' : 'outline'}
+          onClick={() => changeScope({ kind: 'all' })}
+        >
+          {t('promotions.scopeAllQueue')}
+        </Button>
+        {managedNamespaces.map((ns) => {
+          const active = scope.kind === 'namespace' && scope.namespaceId === ns.id
+          return (
+            <Button
+              key={ns.id}
+              type="button"
+              size="sm"
+              variant={active ? 'default' : 'outline'}
+              onClick={() => changeScope({ kind: 'namespace', namespaceId: ns.id })}
+            >
+              {ns.displayName || `@${ns.slug}`}
+            </Button>
+          )
+        })}
+        <Button
+          type="button"
+          size="sm"
+          variant={scope.kind === 'mine' ? 'default' : 'outline'}
+          onClick={() => changeScope({ kind: 'mine' })}
+        >
+          {t('promotions.scopeMySubmissions')}
+        </Button>
+      </div>
       <Tabs defaultValue="PENDING">
         <div className="max-w-full overflow-x-auto">
           <TabsList>
@@ -442,7 +551,7 @@ export function PromotionsPage() {
           </TabsList>
         </div>
         <TabsContent value="PENDING" className="mt-6">
-          <PendingPromotionList page={pages.PENDING} onPageChange={(page) => changePage('PENDING', page)} />
+          <PendingPromotionList scope={scope} page={pages.PENDING} onPageChange={(page) => changePage('PENDING', page)} />
         </TabsContent>
         <TabsContent value="REVOCATIONS" className="mt-6">
           <PendingRevocationList />
@@ -452,6 +561,7 @@ export function PromotionsPage() {
         </TabsContent>
         <TabsContent value="APPROVED" className="mt-6">
           <PromotionHistoryTable
+            scope={scope}
             status="APPROVED"
             sortDirection={historySortDirection.APPROVED}
             page={pages.APPROVED}
@@ -461,6 +571,7 @@ export function PromotionsPage() {
         </TabsContent>
         <TabsContent value="REJECTED" className="mt-6">
           <PromotionHistoryTable
+            scope={scope}
             status="REJECTED"
             sortDirection={historySortDirection.REJECTED}
             page={pages.REJECTED}

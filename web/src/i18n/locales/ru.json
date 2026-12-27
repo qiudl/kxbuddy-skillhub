@@ -220,9 +220,18 @@
         "copied": "Скопировано",
         "copyErrorTitle": "Не удалось скопировать",
         "modes": {
-          "agent": { "title": "Интеграция Agent", "description": "Настройте Registry один раз и находите скиллы по мере необходимости" },
-          "cli": { "title": "CLI", "description": "Ищите, устанавливайте и публикуйте скиллы" },
-          "web": { "title": "Веб-интерфейс", "description": "Просматривайте, читайте и загружайте скиллы" }
+          "agent": {
+            "title": "Интеграция Agent",
+            "description": "Настройте Registry один раз и находите скиллы по мере необходимости"
+          },
+          "cli": {
+            "title": "CLI",
+            "description": "Ищите, устанавливайте и публикуйте скиллы"
+          },
+          "web": {
+            "title": "Веб-интерфейс",
+            "description": "Просматривайте, читайте и загружайте скиллы"
+          }
         },
         "agent": {
           "tablist": "Демонстрация интеграции Agent",
@@ -235,12 +244,19 @@
           "instructionSuffix": "и следуйте ей для настройки SkillHub Skills Registry.",
           "copyInstruction": "Копировать инструкцию",
           "copyErrorDescription": "Выделите и скопируйте инструкцию настройки Registry вручную.",
-          "steps": { "read": "Прочитать руководство", "configure": "Настроить Registry", "discover": "Находить скиллы по запросу" },
+          "steps": {
+            "read": "Прочитать руководство",
+            "configure": "Настроить Registry",
+            "discover": "Находить скиллы по запросу"
+          },
           "prompt": "Какая сегодня погода в Хэфэе?",
           "discovery": {
-            "intentTitle": "Определить задачу", "intentDescription": "Нужны погода и совет для поездки",
-            "searchTitle": "Поиск в SkillHub Registry", "searchDescription": "Найден @global/weather · v1.3.0",
-            "readTitle": "Прочитать инструкции", "readDescription": "Проверить входные данные и способ вызова"
+            "intentTitle": "Определить задачу",
+            "intentDescription": "Нужны погода и совет для поездки",
+            "searchTitle": "Поиск в SkillHub Registry",
+            "searchDescription": "Найден @global/weather · v1.3.0",
+            "readTitle": "Прочитать инструкции",
+            "readDescription": "Проверить входные данные и способ вызова"
           },
           "answerLead": "Сегодня в Хэфэе облачно, 26°C",
           "answerTail": ", днём возможен кратковременный дождь. Рекомендуется взять зонт."
@@ -254,12 +270,21 @@
           "docs": "Документация CLI"
         },
         "web": {
-          "marketplace": "Каталог скиллов", "publicSkills": "Публичные скиллы", "search": "Поиск скиллов",
-          "status": "Публичный · Доступен", "summary": "Погода, прогнозы и рекомендации для поездок",
-          "download": "Скачать ZIP", "readTitle": "Сначала прочитайте",
+          "marketplace": "Каталог скиллов",
+          "publicSkills": "Публичные скиллы",
+          "search": "Поиск скиллов",
+          "status": "Публичный · Доступен",
+          "summary": "Погода, прогнозы и рекомендации для поездок",
+          "download": "Скачать ZIP",
+          "readTitle": "Сначала прочитайте",
           "readDescription": "Изучите назначение, входные данные и способ выполнения в SKILL.md перед загрузкой полного пакета.",
-          "version": "Версия", "files": "Файлы", "format": "Формат",
-          "browse": "Просмотр и поиск", "preview": "Предпросмотр", "versions": "Файлы и версии", "favorites": "Избранное и подписки"
+          "version": "Версия",
+          "files": "Файлы",
+          "format": "Формат",
+          "browse": "Просмотр и поиск",
+          "preview": "Предпросмотр",
+          "versions": "Файлы и версии",
+          "favorites": "Избранное и подписки"
         }
       }
     }
@@ -499,7 +524,8 @@
     "reviewProgress": "Статус проверки",
     "admin": "Админ",
     "governance": "Управление",
-    "reports": "Жалобы"
+    "reports": "Жалобы",
+    "promotions": "Продвижение"
   },
   "overview": {
     "mySkills": "Мои скиллы",
@@ -779,7 +805,11 @@
     "tabRevocationHistory": "История отзывов",
     "revocationEmpty": "Нет заявок на отзыв",
     "revocationHistoryEmpty": "Нет рассмотренных заявок на отзыв",
-    "revocationStatus": { "PENDING": "Ожидает", "APPROVED": "Отозван", "REJECTED": "Отклонён" },
+    "revocationStatus": {
+      "PENDING": "Ожидает",
+      "APPROVED": "Отозван",
+      "REJECTED": "Отклонён"
+    },
     "revocationActors": "Отправитель: {{submitter}} · Рецензент: {{reviewer}}",
     "revocationReviewComment": "Комментарий рецензии: {{comment}}",
     "revocationLoadError": "Не удалось загрузить заявки на отзыв. Повторите попытку.",
@@ -813,7 +843,38 @@
     "fileCountTag": "Файлов: {{count}}",
     "packageSizeTag": "{{size}}",
     "downloadCountTag": "Загрузок: {{value}}",
-    "starCountTag": "Звёзд: {{value}}"
+    "starCountTag": "Звёзд: {{value}}",
+    "scopePersonal": "Личный",
+    "scopeProject": "Проектный",
+    "scopeOrganization": "Корпоративный",
+    "scopePublic": "Публичный",
+    "dialogTitle": "Поделиться навыком на уровень выше",
+    "dialogDescription": "Выберите версию {{skill}} и целевое пространство следующего уровня. Для публикации требуется одобрение администратора целевого пространства.",
+    "singleHopHint": "Допускается только пошаговое продвижение на один уровень вверх",
+    "safeSnapshotNotice": "Проверка: выбранная версия должна иметь статус безопасности SAFE. После одобрения создаётся неизменяемый снимок (Copy-on-Promote), не зависящий от дальнейших правок исходной версии.",
+    "noEligibleVersion": "Нет подходящих версий для продвижения на уровень выше.",
+    "selectTargetLabel": "Выберите целевое пространство",
+    "targetStateInitial": "Не отправлено",
+    "targetStatePending": "На проверке",
+    "targetStateUpdate": "Опубликовано · Доступно обновление",
+    "targetCurrentVersionLabel": "Текущая версия в целевом пространстве: v{{version}}",
+    "targetCurrentVersionShort": "v{{version}}",
+    "submitShareButton": "Отправить на проверку",
+    "submitUpgradeButton": "Отправить обновление",
+    "shareUpwardTitle": "Продвинуть выше",
+    "shareUpwardSummary": "Доступно целевых пространств для продвижения или обновления: {{count}}.",
+    "moreTargetsHint": "Ещё доступно пространств в диалоге: {{count}}.",
+    "openShareDialogButton": "Выбрать пространство и отправить",
+    "tieredSubmitSuccessTitle": "Заявка на продвижение отправлена",
+    "tieredSubmitSuccessDescription": "Версия {{skill}} v{{version}} отправлена на проверку в {{target}}.",
+    "scanNotSafeTitle": "Требуется проверка SAFE",
+    "scanNotSafeDescription": "Продвигать можно только версии с успешным результатом проверки безопасности SAFE.",
+    "promotedFromTierBadge": "Продвинуто из: {{tier}}",
+    "promotedSnapshotBadge": "Снимок продвижения",
+    "provenanceVersionTag": "Исходный снимок v{{version}}",
+    "queueScopeLabel": "Область очереди продвижения",
+    "scopeAllQueue": "Все очереди проверки",
+    "scopeMySubmissions": "Мои заявки"
   },
   "adminNamespaces": {
     "title": "Управление пространствами имён",
@@ -1333,7 +1394,11 @@
     "revocationHistoryItem": "{{date}} · {{status}}",
     "revocationHistoryLoading": "Загрузка истории отзывов…",
     "revocationHistoryError": "Не удалось загрузить историю отзывов. Повторите попытку.",
-    "revocationStatus": { "PENDING": "Ожидает", "APPROVED": "Отозван", "REJECTED": "Отклонён" },
+    "revocationStatus": {
+      "PENDING": "Ожидает",
+      "APPROVED": "Отозван",
+      "REJECTED": "Отклонён"
+    },
     "promotionConfirmTitle": "Отправить запрос на продвижение",
     "promotionConfirmDescription": "Отправить v{{version}} скилла «{{skill}}» на продвижение в глобальное пространство имён?",
     "promotionSuccessTitle": "Запрос на продвижение отправлен",

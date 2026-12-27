@@ -4,6 +4,8 @@ import type { PromotionSortBy, PromotionSortDirection, PromotionStatus, Promotio
 
 export interface PromotionListParams {
   status?: PromotionStatus
+  targetNamespaceId?: number
+  mine?: boolean
   page?: number
   size?: number
   sortBy?: PromotionSortBy
@@ -15,12 +17,26 @@ export interface PromotionListParams {
  * so queue screens can navigate beyond the first backend page.
  */
 export function usePromotionList(params: PromotionListParams = { status: 'PENDING' }) {
-  const normalizedParams = {
+  const normalizedParams: {
+    status: PromotionStatus
+    page: number
+    size: number
+    sortBy?: PromotionSortBy
+    sortDirection?: PromotionSortDirection
+    targetNamespaceId?: number
+    mine?: boolean
+  } = {
     status: params.status ?? 'PENDING',
     page: params.page ?? 0,
     size: params.size ?? 20,
     sortBy: params.sortBy,
     sortDirection: params.sortDirection,
+  }
+  if (params.targetNamespaceId !== undefined) {
+    normalizedParams.targetNamespaceId = params.targetNamespaceId
+  }
+  if (params.mine !== undefined) {
+    normalizedParams.mine = params.mine
   }
 
   return useQuery({

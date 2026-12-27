@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   pendingRevocations: vi.fn(),
   revocationHistory: vi.fn(),
   usePromotionList: vi.fn(),
+  useMyNamespaces: vi.fn(),
   paginationProps: [] as Array<{ page: number; totalPages: number; onPageChange: (page: number) => void }>,
   translations: {
     'promotions.approve': 'Approve',
@@ -52,6 +53,14 @@ const mocks = vi.hoisted(() => ({
     'promotions.tabRejected': 'Rejected',
     'promotions.title': 'Promotion Review',
     'promotions.versionTag': 'v{{version}}',
+    'promotions.scopePersonal': 'Personal',
+    'promotions.scopeProject': 'Project',
+    'promotions.scopeOrganization': 'Enterprise',
+    'promotions.scopePublic': 'Public',
+    'promotions.provenanceVersionTag': 'Source snapshot v{{version}}',
+    'promotions.queueScopeLabel': 'Promotion queue scope',
+    'promotions.scopeAllQueue': 'All Review Queues',
+    'promotions.scopeMySubmissions': 'My Submissions',
   } as Record<string, string>,
 }))
 
@@ -76,6 +85,10 @@ vi.mock('@/features/promotion/use-promotion-list', () => ({
   useApprovePromotion: () => ({ mutate: mocks.approveMutate, isPending: false }),
   usePromotionList: (params: unknown) => mocks.usePromotionList(params),
   useRejectPromotion: () => ({ mutate: mocks.rejectMutate, isPending: false }),
+}))
+
+vi.mock('@/features/namespace/use-my-namespaces', () => ({
+  useMyNamespaces: () => mocks.useMyNamespaces(),
 }))
 
 vi.mock('@/features/promotion/use-promotion-revocations', () => ({
@@ -226,6 +239,7 @@ describe('PromotionsPage', () => {
     vi.clearAllMocks()
     mocks.paginationProps.length = 0
     installPromotionListMock()
+    mocks.useMyNamespaces.mockReturnValue({ data: [] })
     mocks.pendingRevocations.mockReturnValue({ data: [], isLoading: false, error: null })
     mocks.revocationHistory.mockReturnValue({ data: { items: [], total: 0, page: 0, size: 20 }, isLoading: false, error: null })
   })
@@ -393,5 +407,51 @@ describe('PromotionsPage', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Approved' }))
     expect(screen.getByRole('button', { name: 'Sort by reviewed time descending' })).toBeTruthy()
+  })
+
+  it('switches between managed target namespace review queues and read-only my submissions', () => {
+    mocks.useMyNamespaces.mockReturnValue({
+      data: [
+        { id: 301, slug: 'proj-alpha', displayName: 'Project Alpha', type: 'TEAM', status: 'ACTIVE', currentUserRole: 'ADMIN' },
+        { id: 302, slug: 'proj-member', displayName: 'Member Only', type: 'TEAM', status: 'ACTIVE', currentUserRole: 'MEMBER' },
+      ],
+    })
+    installPromotionListMock({
+      pending: [
+        createPromotion({
+          sourceScopeKind: 'personal',
+          targetScopeKind: 'project',
+          targetNamespace: 'proj-alpha',
+          promotedFromVersion: '1.3.0',
+        }),
+      ],
+    })
+
+    render(<PromotionsPage />)
+
+    expect(screen.getByText('Personal')).toBeTruthy()
+    expect(screen.getByText('Project')).toBeTruthy()
+    expect(screen.getByText('Source snapshot v1.3.0')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Project Alpha' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Member Only' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project Alpha' }))
+    expect(mocks.usePromotionList).toHaveBeenLastCalledWith({
+      status: 'PENDING',
+      page: 0,
+      size: 20,
+      targetNamespaceId: 301,
+    })
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'My Submissions' }))
+    expect(mocks.usePromotionList).toHaveBeenLastCalledWith({
+      status: 'PENDING',
+      page: 0,
+      size: 20,
+      mine: true,
+    })
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
   })
 })

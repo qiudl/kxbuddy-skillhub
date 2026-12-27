@@ -183,7 +183,11 @@ public class SkillController extends BaseApiController {
                 v.getTotalSize(),
                 v.getPublishedAt(),
                 skillQueryService.isDownloadAvailable(v),
-                complianceSnapshotProjectionService.fromParsedMetadataJson(v.getParsedMetadataJson())
+                complianceSnapshotProjectionService.fromParsedMetadataJson(v.getParsedMetadataJson()),
+                v.getPromotedFromSkillId(),
+                v.getPromotedFromVersionId(),
+                v.getPromotedFromScopeKind(),
+                v.getPromotedByRequestId()
         )));
 
         return ok("response.success.read", response);

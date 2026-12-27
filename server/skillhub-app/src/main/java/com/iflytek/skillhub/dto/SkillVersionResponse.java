@@ -11,5 +11,23 @@ public record SkillVersionResponse(
         long totalSize,
         Instant publishedAt,
         boolean downloadAvailable,
-        ComplianceSnapshotResponse complianceSnapshot
-) {}
+        ComplianceSnapshotResponse complianceSnapshot,
+        Long promotedFromSkillId,
+        Long promotedFromVersionId,
+        String promotedFromScopeKind,
+        Long promotedByRequestId
+) {
+    public SkillVersionResponse(
+            Long id,
+            String version,
+            String status,
+            String changelog,
+            int fileCount,
+            long totalSize,
+            Instant publishedAt,
+            boolean downloadAvailable,
+            ComplianceSnapshotResponse complianceSnapshot) {
+        this(id, version, status, changelog, fileCount, totalSize, publishedAt, downloadAvailable, complianceSnapshot,
+                null, null, null, null);
+    }
+}

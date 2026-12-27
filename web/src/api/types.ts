@@ -328,11 +328,31 @@ export interface SubmitPromotionRequest {
   targetNamespaceId: number
 }
 
+export type PromotionScopeKind = 'personal' | 'project' | 'organization' | 'public' | string
+
 export interface PromotionSourceState {
   requestKind: 'INITIAL' | 'UPDATE' | 'PENDING'
   targetSkillId: number | null
   targetCurrentVersion: string | null
   pendingPromotionId: number | null
+}
+
+export interface PromotionTargetOption {
+  targetNamespaceId: number
+  targetScopeKind: PromotionScopeKind
+  targetDisplayName: string
+  targetNamespaceSlug: string
+  actorTargetRole: string | null
+  state: 'INITIAL' | 'PENDING' | 'UPDATE' | string
+  targetSkillId: number | null
+  currentTargetVersion: string | null
+  pendingPromotionId: number | null
+}
+
+export interface PromotionSourceTargets {
+  sourceSkillId: number
+  sourceScopeKind: PromotionScopeKind
+  targets: PromotionTargetOption[]
 }
 
 export interface PromotionRevocation {
@@ -362,6 +382,10 @@ export interface SkillVersion {
   publishedAt: string
   downloadAvailable: boolean
   complianceSnapshot?: ComplianceSnapshot
+  promotedFromSkillId?: number | null
+  promotedFromVersionId?: number | null
+  promotedFromScopeKind?: PromotionScopeKind | null
+  promotedByRequestId?: number | null
 }
 
 export interface SkillVersionDetail {
@@ -634,6 +658,9 @@ export interface PromotionTask {
   reviewComment?: string | null
   submittedAt: string
   reviewedAt?: string | null
+  sourceScopeKind?: PromotionScopeKind | null
+  targetScopeKind?: PromotionScopeKind | null
+  promotedFromVersion?: string | null
 }
 
 export interface SkillReport {

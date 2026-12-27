@@ -101,7 +101,11 @@ public class ReviewSkillDetailAppService {
                         version.getPublishedAt(),
                         version.getId().equals(snapshot.activeVersion().getId())
                                 || skillQueryService.isDownloadAvailable(version),
-                        complianceSnapshotProjectionService.fromParsedMetadataJson(version.getParsedMetadataJson())
+                        complianceSnapshotProjectionService.fromParsedMetadataJson(version.getParsedMetadataJson()),
+                        version.getPromotedFromSkillId(),
+                        version.getPromotedFromVersionId(),
+                        version.getPromotedFromScopeKind(),
+                        version.getPromotedByRequestId()
                 ))
                 .toList();
 

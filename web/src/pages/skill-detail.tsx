@@ -66,7 +66,10 @@ import {
   useSubmitForReview,
   useConfirmPublish,
 } from '@/shared/hooks/use-skill-queries'
-import { usePromotionSourceState, useSubmitPromotion } from '@/shared/hooks/use-user-queries'
+import { usePromotionSourceState, usePromotionSourceTargets, useSubmitPromotion } from '@/shared/hooks/use-user-queries'
+import { PromoteSkillDialog } from '@/features/promotion/promote-skill-dialog'
+import { filterPromotableVersions, getPromotionScopeLabelKey } from '@/features/promotion/promotion-scope'
+import type { PromotionTargetOption } from '@/api/types'
 import { useDirectPromotionRevocation, usePromotionRevocationHistory, useSubmitPromotionRevocation } from '@/features/promotion/use-promotion-revocations'
 
 /**
@@ -110,7 +113,7 @@ function createPackageFilePreviewNode(file: SkillFile): FileTreeNode {
   }
 }
 
-function getPromotionConflictKey(error: ApiError): 'promotion.duplicate_pending' | 'promotion.already_promoted' | 'promotion.target_version_conflict' | null {
+function getPromotionConflictKey(error: ApiError): 'promotion.duplicate_pending' | 'promotion.already_promoted' | 'promotion.target_version_conflict' | 'promotion.scan_not_safe' | null {
   if (error.serverMessageKey === 'promotion.duplicate_pending') {
     return 'promotion.duplicate_pending'
   }
@@ -119,6 +122,9 @@ function getPromotionConflictKey(error: ApiError): 'promotion.duplicate_pending'
   }
   if (error.serverMessageKey === 'promotion.target_version_conflict') {
     return 'promotion.target_version_conflict'
+  }
+  if (error.serverMessageKey === 'promotion.scan_not_safe') {
+    return 'promotion.scan_not_safe'
   }
   return null
 }
@@ -136,6 +142,7 @@ export function SkillDetailPage() {
   const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false)
   const [unarchiveConfirmOpen, setUnarchiveConfirmOpen] = useState(false)
   const [promotionConfirmOpen, setPromotionConfirmOpen] = useState(false)
+  const [tieredPromotionDialogOpen, setTieredPromotionDialogOpen] = useState(false)
   const [promotionVersionId, setPromotionVersionId] = useState<string | null>(null)
   const [revocationMode, setRevocationMode] = useState<'request' | 'direct' | null>(null)
   const [revocationReason, setRevocationReason] = useState('')
@@ -177,6 +184,12 @@ export function SkillDetailPage() {
     skill?.id ?? 0,
     skillReady && Boolean(user) && namespace !== 'global' && Boolean(skill?.canManageLifecycle || skill?.canSubmitPromotion || isPromotionAdmin),
   )
+  const { data: promotionTargets } = usePromotionSourceTargets(
+    skill?.id ?? 0,
+    skillReady && Boolean(user) && namespace !== 'global' && Boolean(skill?.canManageLifecycle || skill?.canSubmitPromotion || isPromotionAdmin),
+  )
+  const hasTieredPromotionTargets = Boolean(promotionTargets && promotionTargets.targets.length > 0)
+  const tieredPromotableVersions = filterPromotableVersions(versions, promotionTargets?.sourceScopeKind)
   const { data: revocationHistory, isLoading: isLoadingRevocationHistory, error: revocationHistoryError } = usePromotionRevocationHistory(
     skill?.id ?? 0,
     skillReady && Boolean(user) && namespace !== 'global' && Boolean(skill?.canManageLifecycle || skill?.canSubmitPromotion || isPromotionAdmin),
@@ -766,6 +779,61 @@ export function SkillDetailPage() {
           toast.error(t('skillDetail.promotionVersionConflictTitle'), t('skillDetail.promotionVersionConflictDescription'))
           return
         }
+        if (conflictKey === 'promotion.scan_not_safe') {
+          toast.error(t('promotions.scanNotSafeTitle'), t('promotions.scanNotSafeDescription'))
+          return
+        }
+      }
+      toast.error(t('skillDetail.promotionErrorTitle'), error instanceof Error ? error.message : '')
+      throw error
+    }
+  }
+
+  const handleSubmitTieredPromotion = async ({
+    sourceVersionId,
+    target,
+  }: {
+    sourceVersionId: number
+    target: PromotionTargetOption
+  }) => {
+    if (!skill) {
+      return
+    }
+    const chosenVersion = versions?.find((v) => v.id === sourceVersionId)
+    try {
+      await submitPromotionMutation.mutateAsync({
+        sourceSkillId: skill.id,
+        sourceVersionId,
+        targetNamespaceId: target.targetNamespaceId,
+      })
+      toast.success(
+        t('promotions.tieredSubmitSuccessTitle'),
+        t('promotions.tieredSubmitSuccessDescription', {
+          skill: skill.displayName,
+          version: chosenVersion?.version ?? '',
+          target: target.targetDisplayName,
+        }),
+      )
+      setTieredPromotionDialogOpen(false)
+    } catch (error) {
+      if (error instanceof ApiError) {
+        const conflictKey = getPromotionConflictKey(error)
+        if (conflictKey === 'promotion.duplicate_pending') {
+          toast.error(t('skillDetail.promotionDuplicateTitle'), t('skillDetail.promotionDuplicateDescription'))
+          return
+        }
+        if (conflictKey === 'promotion.already_promoted') {
+          toast.error(t('skillDetail.promotionAlreadyPromotedTitle'), t('skillDetail.promotionAlreadyPromotedDescription'))
+          return
+        }
+        if (conflictKey === 'promotion.target_version_conflict') {
+          toast.error(t('skillDetail.promotionVersionConflictTitle'), t('skillDetail.promotionVersionConflictDescription'))
+          return
+        }
+        if (conflictKey === 'promotion.scan_not_safe') {
+          toast.error(t('promotions.scanNotSafeTitle'), t('promotions.scanNotSafeDescription'))
+          return
+        }
       }
       toast.error(t('skillDetail.promotionErrorTitle'), error instanceof Error ? error.message : '')
       throw error
@@ -1056,6 +1124,21 @@ export function SkillDetailPage() {
                               {t(hasPublishedPendingReview && publishedVersion?.version === version.version
                                 ? 'skillDetail.currentPublicVersion'
                                 : 'skillDetail.currentVersion')}
+                            </span>
+                          )}
+                          {(version.promotedFromScopeKind || version.promotedFromSkillId) && (
+                            <span
+                              title={version.promotedFromSkillId
+                                ? `#${version.promotedFromSkillId}${version.promotedFromVersionId ? ` / v#${version.promotedFromVersionId}` : ''}`
+                                : undefined}
+                              className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-secondary/60 px-2.5 py-0.5 text-xs font-medium text-foreground"
+                            >
+                              <ArrowUpCircle className="h-3 w-3 text-primary" aria-hidden="true" />
+                              {version.promotedFromScopeKind && getPromotionScopeLabelKey(version.promotedFromScopeKind)
+                                ? t('promotions.promotedFromTierBadge', {
+                                  tier: t(getPromotionScopeLabelKey(version.promotedFromScopeKind)!),
+                                })
+                                : t('promotions.promotedSnapshotBadge')}
                             </span>
                           )}
                         </span>
@@ -1495,78 +1578,120 @@ export function SkillDetailPage() {
         )}
 
         {namespace !== 'global' && (skill.canManageLifecycle || skill.canSubmitPromotion || isPromotionAdmin)
-          && (publishedVersions.length > 0 || Boolean(promotionState?.targetSkillId) || Boolean(revocationHistory?.length)) && (
+          && (hasTieredPromotionTargets || publishedVersions.length > 0 || Boolean(promotionState?.targetSkillId) || Boolean(revocationHistory?.length)) && (
           <Card className="p-5 space-y-3">
             <div className="flex items-center gap-2">
               <ArrowUpCircle className="w-4 h-4 text-muted-foreground" />
-              <span className="text-sm font-semibold font-heading text-foreground">{t('skillDetail.promotionSectionTitle')}</span>
+              <span className="text-sm font-semibold font-heading text-foreground">
+                {t(hasTieredPromotionTargets ? 'promotions.shareUpwardTitle' : 'skillDetail.promotionSectionTitle')}
+              </span>
             </div>
-            {isLoadingPromotionState && <p className="text-sm text-muted-foreground">{t('skillDetail.promotionStateLoading')}</p>}
-            {promotionStateError && <p className="text-sm text-destructive">{t('skillDetail.promotionStateError')}</p>}
-            {promotionState && (
-              <>
+            {hasTieredPromotionTargets && promotionTargets ? (
+              <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">
-                  {promotionState.targetSkillId
-                    ? t('skillDetail.promotionGlobalCurrent', { version: promotionState.targetCurrentVersion ?? t('skillDetail.promotionNoGlobalVersion') })
-                    : t('skillDetail.promotionNoGlobalSkill')}
+                  {t('promotions.shareUpwardSummary', { count: promotionTargets.targets.length })}
                 </p>
-                {publishedVersions.length > 0 && (
+                <div className="space-y-1.5">
+                  {promotionTargets.targets.slice(0, 3).map((target) => (
+                    <div
+                      key={target.targetNamespaceId}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="truncate font-medium text-foreground">{target.targetDisplayName}</span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {target.state === 'PENDING'
+                          ? t('promotions.targetStatePending')
+                          : target.state === 'UPDATE'
+                            ? t('promotions.targetCurrentVersionShort', { version: target.currentTargetVersion ?? '-' })
+                            : t('promotions.targetStateInitial')}
+                      </span>
+                    </div>
+                  ))}
+                  {promotionTargets.targets.length > 3 && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('promotions.moreTargetsHint', { count: promotionTargets.targets.length - 3 })}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setTieredPromotionDialogOpen(true)}
+                  disabled={tieredPromotableVersions.length === 0 || submitPromotionMutation.isPending}
+                >
+                  {submitPromotionMutation.isPending ? t('skillDetail.processing') : t('promotions.openShareDialogButton')}
+                </Button>
+              </div>
+            ) : (
+              <>
+                {isLoadingPromotionState && <p className="text-sm text-muted-foreground">{t('skillDetail.promotionStateLoading')}</p>}
+                {promotionStateError && <p className="text-sm text-destructive">{t('skillDetail.promotionStateError')}</p>}
+                {promotionState && (
                   <>
-                    <label htmlFor="promotion-source-version" className="block text-sm font-medium text-foreground">{t('skillDetail.promotionSourceVersion')}</label>
-                    <Select value={String(promotionVersion?.id ?? '')} onValueChange={setPromotionVersionId}>
-                      <SelectTrigger id="promotion-source-version" aria-label={t('skillDetail.promotionSourceVersion')}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {publishedVersions.map((version) => (
-                          <SelectItem key={version.id} value={String(version.id)}>v{version.version}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </>
-                )}
-                {promotionState.pendingPromotionId ? (
-                  <p className="text-sm text-muted-foreground">{t('skillDetail.promotionPending')}</p>
-                ) : promotionVersion ? (
-                  <Button variant="outline" onClick={() => setPromotionConfirmOpen(true)} disabled={!(skill.canSubmitPromotion || isPromotionAdmin) || Boolean(pendingRevocation) || submitPromotionMutation.isPending || !promotionVersion}>
-                    {submitPromotionMutation.isPending ? t('skillDetail.processing') : t(promotionState.requestKind === 'UPDATE' ? 'skillDetail.submitGlobalUpdate' : 'skillDetail.promoteToGlobal')}
-                  </Button>
-                ) : null}
-                {promotionState.targetSkillId && (
-                  <div className="space-y-2 border-t border-border/60 pt-3">
-                    <p className="text-sm text-muted-foreground">{t('skillDetail.revocationDescription')}</p>
-                    {isLoadingRevocationHistory && <p className="text-sm text-muted-foreground">{t('skillDetail.revocationHistoryLoading')}</p>}
-                    {revocationHistoryError && <p className="text-sm text-destructive">{t('skillDetail.revocationHistoryError')}</p>}
-                    {pendingRevocation ? (
-                      <p className="text-sm text-muted-foreground">{t('skillDetail.revocationPending')}</p>
-                    ) : !isLoadingRevocationHistory && !revocationHistoryError && (
-                      <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" onClick={() => setRevocationMode('request')}>
-                          {t('skillDetail.requestRevocation')}
-                        </Button>
-                        {isPromotionAdmin && (
-                          <Button variant="destructive" onClick={() => setRevocationMode('direct')}>
-                            {t('skillDetail.directRevocation')}
-                          </Button>
+                    <p className="text-sm text-muted-foreground">
+                      {promotionState.targetSkillId
+                        ? t('skillDetail.promotionGlobalCurrent', { version: promotionState.targetCurrentVersion ?? t('skillDetail.promotionNoGlobalVersion') })
+                        : t('skillDetail.promotionNoGlobalSkill')}
+                    </p>
+                    {publishedVersions.length > 0 && (
+                      <>
+                        <label htmlFor="promotion-source-version" className="block text-sm font-medium text-foreground">{t('skillDetail.promotionSourceVersion')}</label>
+                        <Select value={String(promotionVersion?.id ?? '')} onValueChange={setPromotionVersionId}>
+                          <SelectTrigger id="promotion-source-version" aria-label={t('skillDetail.promotionSourceVersion')}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {publishedVersions.map((version) => (
+                              <SelectItem key={version.id} value={String(version.id)}>v{version.version}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </>
+                    )}
+                    {promotionState.pendingPromotionId ? (
+                      <p className="text-sm text-muted-foreground">{t('skillDetail.promotionPending')}</p>
+                    ) : promotionVersion ? (
+                      <Button variant="outline" onClick={() => setPromotionConfirmOpen(true)} disabled={!(skill.canSubmitPromotion || isPromotionAdmin) || Boolean(pendingRevocation) || submitPromotionMutation.isPending || !promotionVersion}>
+                        {submitPromotionMutation.isPending ? t('skillDetail.processing') : t(promotionState.requestKind === 'UPDATE' ? 'skillDetail.submitGlobalUpdate' : 'skillDetail.promoteToGlobal')}
+                      </Button>
+                    ) : null}
+                    {promotionState.targetSkillId && (
+                      <div className="space-y-2 border-t border-border/60 pt-3">
+                        <p className="text-sm text-muted-foreground">{t('skillDetail.revocationDescription')}</p>
+                        {isLoadingRevocationHistory && <p className="text-sm text-muted-foreground">{t('skillDetail.revocationHistoryLoading')}</p>}
+                        {revocationHistoryError && <p className="text-sm text-destructive">{t('skillDetail.revocationHistoryError')}</p>}
+                        {pendingRevocation ? (
+                          <p className="text-sm text-muted-foreground">{t('skillDetail.revocationPending')}</p>
+                        ) : !isLoadingRevocationHistory && !revocationHistoryError && (
+                          <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" onClick={() => setRevocationMode('request')}>
+                              {t('skillDetail.requestRevocation')}
+                            </Button>
+                            {isPromotionAdmin && (
+                              <Button variant="destructive" onClick={() => setRevocationMode('direct')}>
+                                {t('skillDetail.directRevocation')}
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
+                  </>
+                )}
+                {revocationHistory && revocationHistory.length > 0 && (
+                  <div className="space-y-1 border-t border-border/60 pt-3 text-sm text-muted-foreground">
+                    <p className="font-medium text-foreground">{t('skillDetail.revocationHistoryTitle')}</p>
+                    {revocationHistory.map((request) => (
+                      <p key={request.id}>
+                        {t('skillDetail.revocationHistoryItem', {
+                          status: t(`skillDetail.revocationStatus.${request.status}`),
+                          date: formatLocalDateTime(request.submittedAt, i18n.language),
+                        })}
+                      </p>
+                    ))}
                   </div>
                 )}
               </>
-            )}
-            {revocationHistory && revocationHistory.length > 0 && (
-              <div className="space-y-1 border-t border-border/60 pt-3 text-sm text-muted-foreground">
-                <p className="font-medium text-foreground">{t('skillDetail.revocationHistoryTitle')}</p>
-                {revocationHistory.map((request) => (
-                  <p key={request.id}>
-                    {t('skillDetail.revocationHistoryItem', {
-                      status: t(`skillDetail.revocationStatus.${request.status}`),
-                      date: formatLocalDateTime(request.submittedAt, i18n.language),
-                    })}
-                  </p>
-                ))}
-              </div>
             )}
           </Card>
         )}
@@ -1647,6 +1772,19 @@ export function SkillDetailPage() {
         confirmText={t(promotionState?.requestKind === 'UPDATE' ? 'skillDetail.submitGlobalUpdate' : 'skillDetail.promoteToGlobal')}
         onConfirm={handleSubmitPromotion}
       />
+
+      {hasTieredPromotionTargets && promotionTargets && (
+        <PromoteSkillDialog
+          open={tieredPromotionDialogOpen}
+          onOpenChange={setTieredPromotionDialogOpen}
+          skillDisplayName={skill.displayName}
+          versions={versions ?? []}
+          defaultVersionId={publishedVersion?.id ?? headlineVersion?.id ?? null}
+          sourceTargets={promotionTargets}
+          isSubmitting={submitPromotionMutation.isPending}
+          onSubmit={handleSubmitTieredPromotion}
+        />
+      )}
 
       <Dialog open={revocationMode !== null} onOpenChange={(open) => { if (!open) setRevocationMode(null) }}>
         <DialogContent aria-label={t('skillDetail.revocationConfirmTitle')}>

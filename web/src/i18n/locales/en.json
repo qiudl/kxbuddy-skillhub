@@ -220,9 +220,18 @@
         "copied": "Copied",
         "copyErrorTitle": "Copy failed",
         "modes": {
-          "agent": { "title": "Agent integration", "description": "Configure the Registry once and discover skills as needed" },
-          "cli": { "title": "CLI", "description": "Search, install, and publish skills" },
-          "web": { "title": "Web interface", "description": "Browse, read, and download skills visually" }
+          "agent": {
+            "title": "Agent integration",
+            "description": "Configure the Registry once and discover skills as needed"
+          },
+          "cli": {
+            "title": "CLI",
+            "description": "Search, install, and publish skills"
+          },
+          "web": {
+            "title": "Web interface",
+            "description": "Browse, read, and download skills visually"
+          }
         },
         "agent": {
           "tablist": "Agent integration demo",
@@ -235,12 +244,19 @@
           "instructionSuffix": "and follow it to configure the SkillHub Skills Registry.",
           "copyInstruction": "Copy instruction",
           "copyErrorDescription": "Select and copy the Registry setup instruction manually.",
-          "steps": { "read": "Read the guide", "configure": "Configure Registry", "discover": "Discover skills on demand" },
+          "steps": {
+            "read": "Read the guide",
+            "configure": "Configure Registry",
+            "discover": "Discover skills on demand"
+          },
           "prompt": "What is the weather in Hefei today?",
           "discovery": {
-            "intentTitle": "Identify the task", "intentDescription": "Real-time weather and travel advice are needed",
-            "searchTitle": "Search SkillHub Registry", "searchDescription": "Match @global/weather · v1.3.0",
-            "readTitle": "Read skill instructions", "readDescription": "Confirm the input and invocation contract"
+            "intentTitle": "Identify the task",
+            "intentDescription": "Real-time weather and travel advice are needed",
+            "searchTitle": "Search SkillHub Registry",
+            "searchDescription": "Match @global/weather · v1.3.0",
+            "readTitle": "Read skill instructions",
+            "readDescription": "Confirm the input and invocation contract"
           },
           "answerLead": "Hefei is cloudy today, 26°C",
           "answerTail": ", with possible brief showers this afternoon. Carrying rain gear is recommended."
@@ -254,12 +270,21 @@
           "docs": "CLI docs"
         },
         "web": {
-          "marketplace": "Skill marketplace", "publicSkills": "Public skills", "search": "Search skills",
-          "status": "Public · Available", "summary": "Real-time weather, forecasts, and travel information",
-          "download": "Download ZIP", "readTitle": "Read before using",
+          "marketplace": "Skill marketplace",
+          "publicSkills": "Public skills",
+          "search": "Search skills",
+          "status": "Public · Available",
+          "summary": "Real-time weather, forecasts, and travel information",
+          "download": "Download ZIP",
+          "readTitle": "Read before using",
           "readDescription": "Review the purpose, inputs, and execution instructions in SKILL.md before downloading the complete package.",
-          "version": "Version", "files": "Files", "format": "Format",
-          "browse": "Browse and search", "preview": "Content preview", "versions": "Files and versions", "favorites": "Stars and subscriptions"
+          "version": "Version",
+          "files": "Files",
+          "format": "Format",
+          "browse": "Browse and search",
+          "preview": "Content preview",
+          "versions": "Files and versions",
+          "favorites": "Stars and subscriptions"
         }
       }
     }
@@ -499,7 +524,8 @@
     "reviewProgress": "Review Progress",
     "admin": "Admin",
     "governance": "Governance",
-    "reports": "Reports"
+    "reports": "Reports",
+    "promotions": "Promotions"
   },
   "overview": {
     "mySkills": "My Skills",
@@ -779,7 +805,11 @@
     "tabRevocationHistory": "Revocation history",
     "revocationEmpty": "No revocation requests",
     "revocationHistoryEmpty": "No reviewed revocation requests",
-    "revocationStatus": { "PENDING": "Pending", "APPROVED": "Revoked", "REJECTED": "Rejected" },
+    "revocationStatus": {
+      "PENDING": "Pending",
+      "APPROVED": "Revoked",
+      "REJECTED": "Rejected"
+    },
     "revocationActors": "Requested by {{submitter}} · Reviewed by {{reviewer}}",
     "revocationReviewComment": "Review comment: {{comment}}",
     "revocationLoadError": "Could not load revocation requests. Please try again.",
@@ -813,7 +843,38 @@
     "fileCountTag": "{{count}} files",
     "packageSizeTag": "{{size}}",
     "downloadCountTag": "{{value}} downloads",
-    "starCountTag": "{{value}} stars"
+    "starCountTag": "{{value}} stars",
+    "scopePersonal": "Personal",
+    "scopeProject": "Project",
+    "scopeOrganization": "Enterprise",
+    "scopePublic": "Public",
+    "dialogTitle": "Share Skill Upward",
+    "dialogDescription": "Choose a version of {{skill}} and a single-hop target space. Approval by a target space administrator is required before publishing.",
+    "singleHopHint": "Strict single-hop upward promotion only",
+    "safeSnapshotNotice": "Gate: the selected version must pass the SAFE security scan. Approval creates an immutable snapshot (Copy-on-Promote) in the target space without coupling future source edits.",
+    "noEligibleVersion": "No eligible version is available to share upward yet.",
+    "selectTargetLabel": "Select target space",
+    "targetStateInitial": "Not shared",
+    "targetStatePending": "Pending review",
+    "targetStateUpdate": "Published · Upgrade available",
+    "targetCurrentVersionLabel": "Currently published in target: v{{version}}",
+    "targetCurrentVersionShort": "v{{version}}",
+    "submitShareButton": "Submit Upward Share",
+    "submitUpgradeButton": "Submit Upgrade",
+    "shareUpwardTitle": "Share Upward",
+    "shareUpwardSummary": "{{count}} eligible upward target spaces available for sharing or upgrading.",
+    "moreTargetsHint": "{{count}} more target spaces available in the dialog.",
+    "openShareDialogButton": "Choose Target & Share Upward",
+    "tieredSubmitSuccessTitle": "Promotion request submitted",
+    "tieredSubmitSuccessDescription": "Submitted {{skill}} v{{version}} to {{target}} for review.",
+    "scanNotSafeTitle": "SAFE scan required",
+    "scanNotSafeDescription": "Only versions with a SAFE security scan verdict can be shared upward.",
+    "promotedFromTierBadge": "Promoted from {{tier}}",
+    "promotedSnapshotBadge": "Promoted snapshot",
+    "provenanceVersionTag": "Source snapshot v{{version}}",
+    "queueScopeLabel": "Promotion queue scope",
+    "scopeAllQueue": "All Review Queues",
+    "scopeMySubmissions": "My Submissions"
   },
   "adminUsers": {
     "title": "User Management",
@@ -1268,7 +1329,11 @@
     "revocationHistoryItem": "{{date}} · {{status}}",
     "revocationHistoryLoading": "Loading revocation history…",
     "revocationHistoryError": "Could not load revocation history. Please try again.",
-    "revocationStatus": { "PENDING": "Pending", "APPROVED": "Revoked", "REJECTED": "Rejected" },
+    "revocationStatus": {
+      "PENDING": "Pending",
+      "APPROVED": "Revoked",
+      "REJECTED": "Rejected"
+    },
     "promotionConfirmTitle": "Submit promotion request",
     "promotionConfirmDescription": "Submit v{{version}} of \"{{skill}}\" for promotion into the global namespace?",
     "promotionSuccessTitle": "Promotion request submitted",
