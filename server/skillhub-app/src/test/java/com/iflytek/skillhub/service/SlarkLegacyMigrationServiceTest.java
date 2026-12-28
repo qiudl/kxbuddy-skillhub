@@ -115,6 +115,9 @@ class SlarkLegacyMigrationServiceTest {
         assertThat(res.version()).isEqualTo("1.0.0");
         assertThat(res.archiveSha256()).isEqualTo(sha);
 
+        verify(jdbcTemplate).update(
+                org.mockito.ArgumentMatchers.contains("INSERT INTO public.user_account"),
+                eq("slark-legacy-migration"));
         verify(objectStorageService).putObject(eq("skills/101/202/SKILL.md"), any(), anyLong(), eq("text/markdown; charset=utf-8"));
         verify(objectStorageService).putObject(eq("packages/101/202/bundle.zip"), any(), eq((long) zip.length), eq("application/zip"));
         verify(skillFileRepository).save(any(SkillFile.class));

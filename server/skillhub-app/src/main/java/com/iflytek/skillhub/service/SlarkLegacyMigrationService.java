@@ -131,9 +131,18 @@ public class SlarkLegacyMigrationService {
             return existing.get();
         }
 
-        // 3. Resolve deterministic unique slug within project namespace
+        // 3. Ensure system migration user_account exists for skill.owner_id / created_by FK
+        jdbcTemplate.update(
+                """
+                INSERT INTO public.user_account (id, display_name, status)
+                VALUES (?, 'KXBuddy Legacy Migration', 'ACTIVE')
+                ON CONFLICT (id) DO NOTHING
+                """,
+                MIGRATION_OWNER_ID);
+
+        // 4. Resolve deterministic unique slug within project namespace
         String resolvedSlug = resolveUniqueSlug(namespaceId, req.slug(), req.legacySkillId());
-        String actor = (req.actorUserId() != null && !req.actorUserId().isBlank())
+        String slarkActor = (req.actorUserId() != null && !req.actorUserId().isBlank())
                 ? req.actorUserId().trim()
                 : MIGRATION_OWNER_ID;
         String versionText = (req.version() != null && !req.version().isBlank()) ? req.version().trim() : "1.0.0";
@@ -141,22 +150,22 @@ public class SlarkLegacyMigrationService {
         String description = req.description() == null ? "" : req.description().trim();
         String category = (req.category() == null || req.category().isBlank()) ? "other" : req.category().trim();
 
-        // 4. Create Skill + SkillVersion (PUBLISHED)
+        // 5. Create Skill + SkillVersion (PUBLISHED) using guaranteed local system user_account FK
         Skill skill = new Skill(namespaceId, resolvedSlug, MIGRATION_OWNER_ID, SkillVisibility.NAMESPACE_ONLY);
         skill.setDisplayName(displayName);
         skill.setSummary(description);
-        skill.setCreatedBy(actor);
-        skill.setUpdatedBy(actor);
+        skill.setCreatedBy(MIGRATION_OWNER_ID);
+        skill.setUpdatedBy(MIGRATION_OWNER_ID);
         skill = skillRepository.save(skill);
         skillRepository.flush();
 
-        SkillVersion version = new SkillVersion(skill.getId(), versionText, actor);
+        SkillVersion version = new SkillVersion(skill.getId(), versionText, MIGRATION_OWNER_ID);
         version.setStatus(SkillVersionStatus.PUBLISHED);
         version.setPublishedAt(Instant.now(Clock.systemUTC()));
         version.setRequestedVisibility(SkillVisibility.NAMESPACE_ONLY);
         version.setChangelog("Migrated automatically from legacy KXBuddy workspace skill " + req.legacySkillId());
         version.setParsedMetadataJson(serializeJson(buildParsedMetadata(
-                displayName, description, versionText, category, req.legacySkillId())));
+                displayName, description, versionText, category, req.legacySkillId(), slarkActor)));
         version.setManifestJson(serializeJson(Map.of(
                 "files", List.of(Map.of(
                         "path", "SKILL.md",
@@ -376,13 +385,19 @@ public class SlarkLegacyMigrationService {
     }
 
     private Map<String, Object> buildParsedMetadata(
-            String displayName, String description, String version, String category, String legacySkillId) {
+            String displayName,
+            String description,
+            String version,
+            String category,
+            String legacySkillId,
+            String slarkActorUserId) {
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("name", displayName);
         meta.put("description", description);
         meta.put("version", version);
         meta.put("category", category);
         meta.put("legacy_skill_id", legacySkillId);
+        meta.put("migrated_by_slark_user_id", slarkActorUserId);
         meta.put("migrated_from", "kxbuddy_workspace_skills");
         return meta;
     }
