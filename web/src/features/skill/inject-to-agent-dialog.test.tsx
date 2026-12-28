@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { InjectToAgentDialog } from './inject-to-agent-dialog'
 
 const mockListManageable = vi.fn()
@@ -30,6 +30,10 @@ vi.mock('react-i18next', () => ({
 describe('InjectToAgentDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    cleanup()
   })
 
   it('renders grouped manageable agents, grays out personal-skill team restriction, and executes batch inject', async () => {
@@ -128,6 +132,7 @@ describe('InjectToAgentDialog', () => {
 
     await waitFor(() => {
       expect(mockApplyLifecycle).toHaveBeenCalledTimes(1)
+      expect(mockListManageable).toHaveBeenCalledTimes(2)
     })
     const payload = mockApplyLifecycle.mock.calls[0]?.[0]
     expect(payload.action).toBe('install')
@@ -197,6 +202,7 @@ describe('InjectToAgentDialog', () => {
           skillId: 101,
         }),
       )
+      expect(mockListManageable).toHaveBeenCalledTimes(2)
     })
   })
 })

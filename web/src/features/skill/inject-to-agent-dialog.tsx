@@ -113,13 +113,13 @@ export function InjectToAgentDialog({
       setVersionYanked(Boolean(data.versionYanked))
       setSelectedKeys(new Set())
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('skillDetail.injectToAgent.loadError')
+      const message = err instanceof Error ? err.message : ''
       setLoadError(message)
       setGroups([])
     } finally {
       setLoading(false)
     }
-  }, [skillId, versionId, t])
+  }, [skillId, versionId])
 
   useEffect(() => {
     if (!open) {
@@ -321,19 +321,19 @@ export function InjectToAgentDialog({
             </div>
           )}
 
-          {!loading && loadError && (
+          {!loading && loadError !== null && (
             <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-              {loadError}
+              {loadError || t('skillDetail.injectToAgent.loadError')}
             </div>
           )}
 
-          {!loading && !loadError && filteredGroups.length === 0 && (
+          {!loading && loadError === null && filteredGroups.length === 0 && (
             <div className="rounded-lg border border-border/60 bg-secondary/20 p-6 text-center text-sm text-muted-foreground">
               {t('skillDetail.injectToAgent.empty')}
             </div>
           )}
 
-          {!loading && !loadError && filteredGroups.map((group) => (
+          {!loading && loadError === null && filteredGroups.map((group) => (
             <div key={group.groupId} className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {groupIcon(group.targetKind)}
