@@ -1364,6 +1364,44 @@
       "button": "Install for Agent",
       "copied": "Agent prompt copied",
       "prompt": "Follow {{guideUrl}} to connect SkillHub and install {{skill}} version {{version}} from this SkillHub."
+    },
+    "injectToAgent": {
+      "button": "Inject to Agent",
+      "title": "Inject into Manageable Agents",
+      "description": "Select target Agents to inject, upgrade, roll back, or remove {{skill}} (v{{version}}).",
+      "searchPlaceholder": "Search agents or project spaces…",
+      "loading": "Loading live manageable agents…",
+      "loadError": "Unable to load manageable agents. Please ensure you signed in via KXBuddy.",
+      "empty": "No matching manageable agents found.",
+      "versionYankedWarning": "This version has been yanked and cannot be injected. Upgrade or remove affected agents.",
+      "stateInstalledSame": "Current version",
+      "stateInstalledOther": "Equipped v{{version}}",
+      "stateYanked": "Yanked (v{{version}})",
+      "dshDesktopManagedHint": "Local DSH package installs sync via Desktop; you can remove stale bindings here.",
+      "confirmInject": "Inject Selected ({{count}})",
+      "close": "Close",
+      "batchSuccess": "Injected into {{count}} agent(s)",
+      "batchPartial": "Completed: {{ok}} succeeded, {{failed}} failed",
+      "actionError": "Lifecycle operation failed. Please try again.",
+      "actions": {
+        "upgrade": "Upgrade",
+        "rollback": "Rollback",
+        "remove": "Remove"
+      },
+      "singleSuccess": {
+        "upgrade": "Upgraded {{agent}} to current version",
+        "rollback": "Rolled back {{agent}} to previous version",
+        "remove": "Removed skill from {{agent}}"
+      },
+      "reasons": {
+        "personalSkillTeamForbidden": "Personal skills can only be injected into your own personal Agent or digital twin",
+        "personalSkillOwnerMismatch": "Personal skills are restricted to their owner",
+        "emergencyLocked": "This Agent is emergency-locked by an administrator",
+        "versionYanked": "This version has been yanked",
+        "scopeProjectMismatch": "Project skills can only be injected into Agents within the same project",
+        "scopeEnterpriseMismatch": "Organization skills can only be injected into Agents within the same enterprise",
+        "ineligible": "Not eligible for injection"
+      }
     }
   },
   "skillCompare": {

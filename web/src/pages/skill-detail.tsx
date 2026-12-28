@@ -12,6 +12,7 @@ import type { SkillFile } from '@/api/types'
 import { InstallCommand } from '@/features/skill/install-command'
 import { ShareButton } from '@/features/skill/share-button'
 import { InstallForAgentButton } from '@/features/skill/install-for-agent-button'
+import { InjectToAgentDialog } from '@/features/skill/inject-to-agent-dialog'
 import { SkillLabelPanel } from '@/features/skill/skill-label-panel'
 import { ComplianceSnapshotPanel } from '@/features/skill/compliance-snapshot-panel'
 import {
@@ -143,6 +144,7 @@ export function SkillDetailPage() {
   const [unarchiveConfirmOpen, setUnarchiveConfirmOpen] = useState(false)
   const [promotionConfirmOpen, setPromotionConfirmOpen] = useState(false)
   const [tieredPromotionDialogOpen, setTieredPromotionDialogOpen] = useState(false)
+  const [injectToAgentOpen, setInjectToAgentOpen] = useState(false)
   const [promotionVersionId, setPromotionVersionId] = useState<string | null>(null)
   const [revocationMode, setRevocationMode] = useState<'request' | 'direct' | null>(null)
   const [revocationReason, setRevocationReason] = useState('')
@@ -1500,12 +1502,36 @@ export function SkillDetailPage() {
           description={skill.summary}
         />
 
+        {user && (
+          <Button
+            className="w-full"
+            size="lg"
+            data-testid="inject-to-agent-button"
+            onClick={() => setInjectToAgentOpen(true)}
+            disabled={!selectedVersionEntry || skill.status === 'ARCHIVED' || selectedVersionEntry.status === 'YANKED'}
+          >
+            <Boxes className="w-4 h-4 mr-2" />
+            {t('skillDetail.injectToAgent.button')}
+          </Button>
+        )}
+
         <InstallForAgentButton
           namespace={namespace}
           slug={slug}
           version={selectedVersionEntry?.version ?? publishedVersion?.version ?? ''}
           disabled={!selectedVersionEntry || skill.status === 'ARCHIVED' || !isVersionDownloadable}
         />
+
+        {user && skill && (
+          <InjectToAgentDialog
+            open={injectToAgentOpen}
+            onOpenChange={setInjectToAgentOpen}
+            skillId={skill.id}
+            versionId={selectedVersionEntry?.id ?? publishedVersion?.id ?? null}
+            skillDisplayName={skill.displayName || skill.slug}
+            versionLabel={selectedVersionEntry?.version ?? publishedVersion?.version ?? ''}
+          />
+        )}
 
         {canManageSecurityScan && securityAuditVersion && (
           <SecurityAuditSummary

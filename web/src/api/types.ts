@@ -769,3 +769,82 @@ export interface NotificationPreferenceItem {
 export interface NotificationUnreadCount {
   count: number
 }
+
+// REQ-20261227-0023 (SkillHub Phase 2 / PR-3): Slark manageable-agent injection & lifecycle types
+export type SlarkAgentTargetKind = 'personal' | 'team_project' | 'dsh_profile'
+export type SlarkAgentAssignmentState =
+  | 'not_installed'
+  | 'installed_same'
+  | 'installed_other'
+  | 'yanked_invalidated'
+
+export interface SlarkManageableAgentItem {
+  targetKind: SlarkAgentTargetKind
+  targetId: string
+  projectId?: string
+  projectName?: string
+  projectSlug?: string
+  hostId?: string
+  profileId?: string
+  displayName: string
+  agentKind: string
+  runtime?: string | null
+  online: boolean
+  disabledByEmergencyLock: boolean
+  currentVersionId: string | null
+  currentVersion: string | null
+  currentRevision: string
+  previousVersionId: string | null
+  assignmentState: SlarkAgentAssignmentState
+  eligible: boolean
+  ineligibleReason: string | null
+}
+
+export interface SlarkManageableAgentGroup {
+  targetKind: SlarkAgentTargetKind
+  groupId: string
+  groupName: string
+  items: SlarkManageableAgentItem[]
+}
+
+export interface SlarkManageableAgentsResponse {
+  ok: boolean
+  versionYanked: boolean
+  groups: SlarkManageableAgentGroup[]
+}
+
+export interface SlarkAgentLifecycleTargetInput {
+  targetKind: SlarkAgentTargetKind
+  targetId: string
+  projectId?: string
+  hostId?: string
+  expectedRevision: string
+}
+
+export interface SlarkAgentLifecycleRequest {
+  skillId: number
+  versionId?: number | null
+  action: 'install' | 'upgrade' | 'rollback' | 'remove'
+  targets: SlarkAgentLifecycleTargetInput[]
+  idempotencyKey: string
+}
+
+export interface SlarkAgentLifecycleItemResult {
+  targetKind: SlarkAgentTargetKind
+  targetId: string
+  projectId?: string
+  ok: boolean
+  operationId?: string
+  idempotentReplay?: boolean
+  fromVersionId?: string | null
+  toVersionId?: string | null
+  previousVersionId?: string | null
+  appliedRevision?: string
+  state?: string
+  errorCode?: string
+}
+
+export interface SlarkAgentLifecycleResponse {
+  ok: boolean
+  results: SlarkAgentLifecycleItemResult[]
+}

@@ -54,6 +54,9 @@ import type {
   BatchMemberResponse,
   SkillSuite,
   SkillSuiteDraftInput,
+  SlarkManageableAgentsResponse,
+  SlarkAgentLifecycleRequest,
+  SlarkAgentLifecycleResponse,
 } from './types'
 import { ApiError } from '@/shared/lib/api-error'
 import i18n from '@/i18n/config'
@@ -1699,6 +1702,32 @@ export const notificationApi = {
         'Content-Type': 'application/json',
       }),
       body: JSON.stringify({ preferences }),
+    })
+  },
+}
+
+export const slarkAgentApi = {
+  async listManageable(params?: { skillId?: number; versionId?: number }): Promise<SlarkManageableAgentsResponse> {
+    const searchParams = new URLSearchParams()
+    if (params?.skillId !== undefined) {
+      searchParams.set('skillId', String(params.skillId))
+    }
+    if (params?.versionId !== undefined) {
+      searchParams.set('versionId', String(params.versionId))
+    }
+    const query = searchParams.toString()
+    return fetchJson<SlarkManageableAgentsResponse>(
+      `${WEB_API_PREFIX}/slark/agents/manageable${query ? `?${query}` : ''}`,
+    )
+  },
+
+  async applyLifecycle(request: SlarkAgentLifecycleRequest): Promise<SlarkAgentLifecycleResponse> {
+    return fetchJson<SlarkAgentLifecycleResponse>(`${WEB_API_PREFIX}/slark/agents/lifecycle`, {
+      method: 'POST',
+      headers: getCsrfHeaders({
+        'Content-Type': 'application/json',
+      }),
+      body: JSON.stringify(request),
     })
   },
 }
