@@ -7,7 +7,8 @@ import com.iflytek.skillhub.domain.skill.SkillRepository;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -20,7 +21,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * backoff (3 attempts) so equipped hosted & DSH agents are immediately invalidated.
  */
 @Component
-@ConditionalOnBean(SlarkAgentBridgeClient.class)
+@ConditionalOnExpression(
+        "'${skillhub.auth.slark.enabled:false}' == 'true' && !'${skillhub.auth.slark.registry-id:}'.trim().isEmpty()")
 public class SlarkYankNotificationListener {
     private static final Logger log = LoggerFactory.getLogger(SlarkYankNotificationListener.class);
     private static final long[] DEFAULT_BACKOFF_MS = {0L, 500L, 1500L};
@@ -30,6 +32,7 @@ public class SlarkYankNotificationListener {
     private final SlarkAgentBridgeClient agentBridgeClient;
     private final long[] backoffMs;
 
+    @Autowired
     public SlarkYankNotificationListener(
             SkillRepository skillRepository,
             SlarkNamespaceBindingRepository bindingRepository,

@@ -22,7 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -41,7 +41,8 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/api/web/slark/agents")
-@ConditionalOnBean(SlarkAgentBridgeClient.class)
+@ConditionalOnExpression(
+        "'${skillhub.auth.slark.enabled:false}' == 'true' && !'${skillhub.auth.slark.registry-id:}'.trim().isEmpty()")
 public class SlarkAgentPortalController extends BaseApiController {
     private static final Set<String> VALID_ACTIONS = Set.of("install", "upgrade", "rollback", "remove");
     private static final Set<String> VALID_TARGET_KINDS = Set.of("personal", "team_project", "dsh_profile");
