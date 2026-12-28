@@ -1364,6 +1364,44 @@
       "button": "安装到 Agent",
       "copied": "安装指令已复制",
       "prompt": "请根据 {{guideUrl}} 接入 SkillHub，并从该 SkillHub 安装 {{skill}} 的 {{version}} 版本。"
+    },
+    "injectToAgent": {
+      "button": "注入到 Agent",
+      "title": "注入到我可管理的 Agent",
+      "description": "选择目标 Agent 将 {{skill}} (v{{version}}) 直接注入、升级、回滚或卸载。",
+      "searchPlaceholder": "搜索 Agent 或项目空间名称…",
+      "loading": "正在实时查询可管理的 Agent…",
+      "loadError": "无法加载可管理的 Agent 列表，请确认已通过 KXBuddy 登录。",
+      "empty": "未找到匹配的可管理 Agent。",
+      "versionYankedWarning": "当前版本已被管理员撤回（Yank），禁止继续注入，请切换至健康版本或将已装 Agent 升级/卸载。",
+      "stateInstalledSame": "已装当前版本",
+      "stateInstalledOther": "已装 v{{version}}",
+      "stateYanked": "已失效 (v{{version}})",
+      "dshDesktopManagedHint": "本机 DSH 技能安装包由桌面端同步管理，可在此直接卸载失效绑定。",
+      "confirmInject": "一键注入所选 ({{count}})",
+      "close": "关闭",
+      "batchSuccess": "已成功注入到 {{count}} 个 Agent",
+      "batchPartial": "已完成：{{ok}} 个成功，{{failed}} 个失败",
+      "actionError": "操作未能完成，请重试。",
+      "actions": {
+        "upgrade": "升级",
+        "rollback": "回滚",
+        "remove": "卸载"
+      },
+      "singleSuccess": {
+        "upgrade": "已将 {{agent}} 升级到当前版本",
+        "rollback": "已将 {{agent}} 回滚至上一版本",
+        "remove": "已从 {{agent}} 卸载此技能"
+      },
+      "reasons": {
+        "personalSkillTeamForbidden": "个人技能仅可注入本人个人 Agent 或数字分身，不可注入团队 Agent",
+        "personalSkillOwnerMismatch": "个人技能仅限技能归属本人使用",
+        "emergencyLocked": "该 Agent 已被管理员紧急停用（熔断锁定）",
+        "versionYanked": "当前版本已被下架撤回（Yank）",
+        "scopeProjectMismatch": "项目级技能仅可注入所属项目空间内的 Agent",
+        "scopeEnterpriseMismatch": "企业级技能仅可注入所属企业内的 Agent",
+        "ineligible": "当前不可注入此 Agent"
+      }
     }
   },
   "skillCompare": {

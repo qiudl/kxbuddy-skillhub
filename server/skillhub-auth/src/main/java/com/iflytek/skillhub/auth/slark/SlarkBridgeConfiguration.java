@@ -48,6 +48,12 @@ public class SlarkBridgeConfiguration {
             @Value("${skillhub.auth.slark.registry-id}") String registryId) {
         return new SlarkScopeAuthorityClient(settings, registryId);
     }
+    @Bean
+    @ConditionalOnProperty(name = "skillhub.auth.slark.registry-id")
+    SlarkAgentBridgeClient slarkAgentBridgeClient(SlarkBridgeSettings settings,
+            @Value("${skillhub.auth.slark.registry-id}") String registryId) {
+        return new SlarkAgentBridgeClient(settings, registryId);
+    }
     @Bean SlarkBridgeService slarkBridgeService(SlarkBridgeSettings settings, SlarkChallengeStore store,
             SlarkBridgeClient client, IdentityBindingService identities, PlatformSessionService sessions) {
         return new SlarkBridgeService(settings, store, client, identities, sessions, Clock.systemUTC());
