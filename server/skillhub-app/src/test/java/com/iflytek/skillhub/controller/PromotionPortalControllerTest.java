@@ -79,6 +79,11 @@ class PromotionPortalControllerTest {
     @MockBean
     private AuditLogService auditLogService;
 
+    // H2 test profile disables Flyway migrations (slark_namespace_binding is PostgreSQL-only);
+    // Slark JDBC authorization and database failures are covered by dedicated PG16 suites.
+    @MockBean
+    private com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository slarkNamespaceBindingRepository;
+
     @Test
     void submitPromotion_passesNamespaceRolesToService() throws Exception {
         PromotionRequest request = createPromotionRequest(1L, "user-1");
