@@ -38,10 +38,12 @@ public class SlarkNamespaceProvisionConfiguration {
     SecurityFilterChain slarkNamespaceProvisionChain(HttpSecurity http, SlarkNamespaceProvisionSettings settings) throws Exception {
         byte[] expected = ("Bearer " + settings.token()).getBytes(StandardCharsets.UTF_8);
         RequestMatcher provisionMatcher = new AntPathRequestMatcher("/api/v1/internal/slark/namespaces/provision", "POST");
+        RequestMatcher migrationMatcher = new AntPathRequestMatcher("/api/v1/internal/slark/migration/import-legacy-skill", "POST");
         RequestMatcher matcher = settings.controlledActivationEnabled()
                 ? new OrRequestMatcher(provisionMatcher,
-                        new AntPathRequestMatcher("/api/v1/internal/slark/namespaces/transition", "POST"))
-                : provisionMatcher;
+                        new AntPathRequestMatcher("/api/v1/internal/slark/namespaces/transition", "POST"),
+                        migrationMatcher)
+                : new OrRequestMatcher(provisionMatcher, migrationMatcher);
         http.securityMatcher(matcher)
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                 .csrf(csrf -> csrf.disable()).requestCache(cache -> cache.disable())
@@ -57,7 +59,8 @@ public class SlarkNamespaceProvisionConfiguration {
                                 !MessageDigest.isEqual(expected, supplied.getBytes(StandardCharsets.UTF_8))) {
                             SlarkBridgeGuardFilter.reject(response, 401, "AUTH_REQUIRED"); return;
                         }
-                        if (request.getContentLengthLong()<0 || request.getContentLengthLong()>4096) {
+                        long maxBytes = migrationMatcher.matches(request) ? 4L * 1024L * 1024L : 4096L;
+                        if (request.getContentLengthLong()<0 || request.getContentLengthLong()>maxBytes) {
                             SlarkBridgeGuardFilter.reject(response, 413, "INVALID_REQUEST"); return;
                         }
                         chain.doFilter(request, response);
