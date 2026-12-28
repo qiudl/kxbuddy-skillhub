@@ -3,6 +3,8 @@ package com.iflytek.skillhub.infra.jpa;
 import com.iflytek.skillhub.domain.review.PromotionRequest;
 import com.iflytek.skillhub.domain.review.PromotionRequestRepository;
 import com.iflytek.skillhub.domain.review.ReviewTaskStatus;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -38,6 +40,12 @@ public interface PromotionRequestJpaRepository extends JpaRepository<PromotionRe
 
     Page<PromotionRequest> findByTargetNamespaceIdAndStatus(
             Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
+
+    Page<PromotionRequest> findByTargetNamespaceIdInAndStatus(
+            Collection<Long> targetNamespaceIds, ReviewTaskStatus status, Pageable pageable);
+
+    @Query("SELECT DISTINCT p.targetNamespaceId FROM PromotionRequest p WHERE p.status = :status")
+    List<Long> findDistinctTargetNamespaceIdsByStatus(@Param("status") ReviewTaskStatus status);
 
     Page<PromotionRequest> findBySubmittedByAndStatus(
             String submittedBy, ReviewTaskStatus status, Pageable pageable);
@@ -99,6 +107,38 @@ public interface PromotionRequestJpaRepository extends JpaRepository<PromotionRe
     )
     Page<PromotionRequest> findHistoryByTargetNamespaceIdAndStatusOrderByReviewedAtDesc(
             @Param("targetNamespaceId") Long targetNamespaceId,
+            @Param("status") ReviewTaskStatus status,
+            Pageable pageable);
+
+    @Query(
+            value = """
+                SELECT p
+                FROM PromotionRequest p
+                WHERE p.targetNamespaceId IN :targetNamespaceIds AND p.status = :status
+                ORDER BY CASE WHEN p.reviewedAt IS NULL THEN 1 ELSE 0 END ASC,
+                         p.reviewedAt ASC,
+                         p.id ASC
+            """,
+            countQuery = "SELECT COUNT(p) FROM PromotionRequest p WHERE p.targetNamespaceId IN :targetNamespaceIds AND p.status = :status"
+    )
+    Page<PromotionRequest> findHistoryByTargetNamespaceIdInAndStatusOrderByReviewedAtAsc(
+            @Param("targetNamespaceIds") Collection<Long> targetNamespaceIds,
+            @Param("status") ReviewTaskStatus status,
+            Pageable pageable);
+
+    @Query(
+            value = """
+                SELECT p
+                FROM PromotionRequest p
+                WHERE p.targetNamespaceId IN :targetNamespaceIds AND p.status = :status
+                ORDER BY CASE WHEN p.reviewedAt IS NULL THEN 1 ELSE 0 END ASC,
+                         p.reviewedAt DESC,
+                         p.id DESC
+            """,
+            countQuery = "SELECT COUNT(p) FROM PromotionRequest p WHERE p.targetNamespaceId IN :targetNamespaceIds AND p.status = :status"
+    )
+    Page<PromotionRequest> findHistoryByTargetNamespaceIdInAndStatusOrderByReviewedAtDesc(
+            @Param("targetNamespaceIds") Collection<Long> targetNamespaceIds,
             @Param("status") ReviewTaskStatus status,
             Pageable pageable);
 

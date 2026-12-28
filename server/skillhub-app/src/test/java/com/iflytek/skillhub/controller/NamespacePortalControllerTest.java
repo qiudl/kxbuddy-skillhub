@@ -78,6 +78,11 @@ class NamespacePortalControllerTest {
     @MockBean
     private UserAccountRepository userAccountRepository;
 
+    // H2 test profile disables Flyway migrations (slark_namespace_binding is PostgreSQL-only);
+    // Slark JDBC authorization and database failures are covered by dedicated PG16 suites.
+    @MockBean
+    private com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository slarkNamespaceBindingRepository;
+
     @Test
     void listMyNamespaces_returnsFrozenAndArchivedNamespacesWithCurrentRole() throws Exception {
         Namespace namespace = namespace(1L, "team-a", NamespaceStatus.ARCHIVED, NamespaceType.TEAM);

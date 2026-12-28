@@ -19,7 +19,10 @@ import com.iflytek.skillhub.domain.namespace.NamespaceRole;
 import com.iflytek.skillhub.domain.namespace.NamespaceService;
 import com.iflytek.skillhub.domain.namespace.NamespaceStatus;
 import com.iflytek.skillhub.domain.namespace.NamespaceType;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBinding;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository;
 import com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException;
+import com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization;
 import com.iflytek.skillhub.domain.user.UserAccount;
 import com.iflytek.skillhub.domain.user.UserAccountRepository;
 import com.iflytek.skillhub.dto.MemberResponse;
@@ -209,5 +212,45 @@ class NamespacePortalQueryAppServiceTest {
         assertThatThrownBy(() -> service.listMembers("global", PageRequest.of(0, 20), "user-1", Set.of()))
                 .isInstanceOf(DomainForbiddenException.class)
                 .hasMessageContaining("error.namespace.global.members.platformAdmin.required");
+    }
+
+    @Test
+    void listMyNamespaces_projectsActiveSlarkBoundNamespacesWithLiveRoles() {
+        SlarkNamespaceBindingRepository bindings = mock(SlarkNamespaceBindingRepository.class);
+        SlarkAssetAuthorization slarkAuth = mock(SlarkAssetAuthorization.class);
+        NamespacePortalQueryAppService slarkService = new NamespacePortalQueryAppService(
+                namespaceRepository,
+                namespaceService,
+                namespaceMemberService,
+                namespaceAccessPolicy,
+                userAccountRepository,
+                bindings,
+                slarkAuth
+        );
+
+        Namespace projNs = namespace(3L, "slark-proj-alpha");
+        Namespace orgNs = namespace(4L, "slark-org-corp");
+        when(bindings.findAllActive()).thenReturn(List.of(
+                new SlarkNamespaceBinding("reg-1", "project", "prj-1", "3", "slark-proj-alpha", "ACTIVE"),
+                new SlarkNamespaceBinding("reg-1", "organization", "org-1", "4", "slark-org-corp", "ACTIVE"),
+                new SlarkNamespaceBinding("reg-1", "personal", "other-user", "9", "slark-other", "ACTIVE")
+        ));
+        when(slarkAuth.can(SlarkAssetAuthorization.Operation.CREATE, 3L, null, "usr-1"))
+                .thenReturn(java.util.Optional.of(true));
+        when(slarkAuth.can(SlarkAssetAuthorization.Operation.CREATE, 4L, null, "usr-1"))
+                .thenReturn(java.util.Optional.of(false));
+        when(slarkAuth.can(SlarkAssetAuthorization.Operation.READ, 4L, null, "usr-1"))
+                .thenReturn(java.util.Optional.of(true));
+        when(slarkAuth.can(SlarkAssetAuthorization.Operation.CREATE, 9L, null, "usr-1"))
+                .thenThrow(new RuntimeException("denied"));
+        when(namespaceRepository.findByIdIn(anyList())).thenReturn(List.of(projNs, orgNs));
+
+        var result = slarkService.listMyNamespaces("usr-1", Map.of(), Set.of());
+
+        assertThat(result).hasSize(2);
+        assertThat(result.stream().filter(n -> n.id().equals(3L)).findFirst().orElseThrow().currentUserRole())
+                .isEqualTo(NamespaceRole.ADMIN);
+        assertThat(result.stream().filter(n -> n.id().equals(4L)).findFirst().orElseThrow().currentUserRole())
+                .isEqualTo(NamespaceRole.MEMBER);
     }
 }

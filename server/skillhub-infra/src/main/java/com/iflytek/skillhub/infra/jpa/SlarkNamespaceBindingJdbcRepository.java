@@ -37,6 +37,15 @@ public class SlarkNamespaceBindingJdbcRepository implements SlarkNamespaceBindin
                 """, (row, index) -> new SlarkNamespaceBinding(row.getString(1), row.getString(2), row.getString(3),
                 row.getString(4), row.getString(5), row.getString(6)), namespaceId).stream().findFirst();
     }
+    @Override public java.util.List<SlarkNamespaceBinding> findAllActive() {
+        return jdbc.query("""
+                SELECT b.registry_id,b.scope_kind,b.owner_id,b.namespace_id::text,n.slug,b.provision_state
+                FROM slark_namespace_binding b JOIN namespace n ON n.id=b.namespace_id
+                WHERE b.provision_state='ACTIVE'
+                ORDER BY b.namespace_id ASC
+                """, (row, index) -> new SlarkNamespaceBinding(row.getString(1), row.getString(2), row.getString(3),
+                row.getString(4), row.getString(5), row.getString(6)));
+    }
     @Override public SlarkNamespaceBinding provision(SlarkNamespaceKey key, String clientId) {
         return transaction.execute(status -> {
             jdbc.execute("SET LOCAL lock_timeout='2000ms'");

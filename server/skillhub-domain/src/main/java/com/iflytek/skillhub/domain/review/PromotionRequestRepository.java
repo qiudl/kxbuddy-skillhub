@@ -2,6 +2,8 @@ package com.iflytek.skillhub.domain.review;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -21,6 +23,13 @@ public interface PromotionRequestRepository {
     Page<PromotionRequest> findByStatus(ReviewTaskStatus status, Pageable pageable);
     Page<PromotionRequest> findByTargetNamespaceIdAndStatus(
             Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
+    default Page<PromotionRequest> findByTargetNamespaceIdInAndStatus(
+            Collection<Long> targetNamespaceIds, ReviewTaskStatus status, Pageable pageable) {
+        return Page.empty(pageable);
+    }
+    default List<Long> findDistinctTargetNamespaceIdsByStatus(ReviewTaskStatus status) {
+        return List.of();
+    }
     Page<PromotionRequest> findBySubmittedByAndStatus(
             String submittedBy, ReviewTaskStatus status, Pageable pageable);
     Page<PromotionRequest> findHistoryByStatusOrderByReviewedAtAsc(ReviewTaskStatus status, Pageable pageable);
@@ -29,6 +38,14 @@ public interface PromotionRequestRepository {
             Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
     Page<PromotionRequest> findHistoryByTargetNamespaceIdAndStatusOrderByReviewedAtDesc(
             Long targetNamespaceId, ReviewTaskStatus status, Pageable pageable);
+    default Page<PromotionRequest> findHistoryByTargetNamespaceIdInAndStatusOrderByReviewedAtAsc(
+            Collection<Long> targetNamespaceIds, ReviewTaskStatus status, Pageable pageable) {
+        return Page.empty(pageable);
+    }
+    default Page<PromotionRequest> findHistoryByTargetNamespaceIdInAndStatusOrderByReviewedAtDesc(
+            Collection<Long> targetNamespaceIds, ReviewTaskStatus status, Pageable pageable) {
+        return Page.empty(pageable);
+    }
     Page<PromotionRequest> findHistoryBySubmittedByAndStatusOrderByReviewedAtAsc(
             String submittedBy, ReviewTaskStatus status, Pageable pageable);
     Page<PromotionRequest> findHistoryBySubmittedByAndStatusOrderByReviewedAtDesc(

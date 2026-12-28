@@ -10,4 +10,9 @@ public interface SlarkNamespaceBindingRepository {
     /** Bound namespaces use Slark authorization even after controlled activation. */
     boolean isBound(Long namespaceId);
     java.util.Optional<SlarkNamespaceBinding> findByNamespaceId(Long namespaceId);
+
+    /** Lists all ACTIVE Slark-bound namespaces for live per-user namespace projection. */
+    default java.util.List<SlarkNamespaceBinding> findAllActive() {
+        return java.util.List.of();
+    }
 }

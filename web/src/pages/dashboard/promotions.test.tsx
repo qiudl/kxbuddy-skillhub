@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   revocationHistory: vi.fn(),
   usePromotionList: vi.fn(),
   useMyNamespaces: vi.fn(),
+  hasRole: vi.fn<(role: string) => boolean>(),
   paginationProps: [] as Array<{ page: number; totalPages: number; onPageChange: (page: number) => void }>,
   translations: {
     'promotions.approve': 'Approve',
@@ -89,6 +90,13 @@ vi.mock('@/features/promotion/use-promotion-list', () => ({
 
 vi.mock('@/features/namespace/use-my-namespaces', () => ({
   useMyNamespaces: () => mocks.useMyNamespaces(),
+}))
+
+vi.mock('@/features/auth/use-auth', () => ({
+  useAuth: () => ({
+    user: { userId: 'admin-1', platformRoles: [] },
+    hasRole: (role: string) => mocks.hasRole(role),
+  }),
 }))
 
 vi.mock('@/features/promotion/use-promotion-revocations', () => ({
@@ -238,6 +246,7 @@ describe('PromotionsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.paginationProps.length = 0
+    mocks.hasRole.mockReturnValue(true)
     installPromotionListMock()
     mocks.useMyNamespaces.mockReturnValue({ data: [] })
     mocks.pendingRevocations.mockReturnValue({ data: [], isLoading: false, error: null })
@@ -453,5 +462,39 @@ describe('PromotionsPage', () => {
     })
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+  })
+
+  it('auto-selects managed target namespace and hides all-queue for Slark tier admins without native platform roles', async () => {
+    mocks.hasRole.mockReturnValue(false)
+    mocks.useMyNamespaces.mockReturnValue({
+      data: [
+        { id: 1, slug: 'global', displayName: 'Global', type: 'GLOBAL', status: 'ACTIVE', currentUserRole: 'MEMBER' },
+        { id: 7, slug: 'personal-cb908f2f', displayName: 'My Personal', type: 'TEAM', status: 'ACTIVE', currentUserRole: 'OWNER' },
+        { id: 301, slug: 'slark-proj-alpha', displayName: 'Alpha Workspace', type: 'TEAM', status: 'ACTIVE', currentUserRole: 'ADMIN' },
+      ],
+    })
+    installPromotionListMock({
+      pending: [
+        createPromotion({
+          sourceScopeKind: 'personal',
+          targetScopeKind: 'project',
+          targetNamespace: 'slark-proj-alpha',
+        }),
+      ],
+    })
+
+    render(<PromotionsPage />)
+
+    expect(screen.queryByRole('button', { name: 'All Review Queues' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'My Personal' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Alpha Workspace' })).toBeTruthy()
+    await waitFor(() => {
+      expect(mocks.usePromotionList).toHaveBeenLastCalledWith({
+        status: 'PENDING',
+        page: 0,
+        size: 20,
+        targetNamespaceId: 301,
+      })
+    })
   })
 })

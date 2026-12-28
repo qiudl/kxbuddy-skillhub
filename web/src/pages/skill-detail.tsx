@@ -180,19 +180,26 @@ export function SkillDetailPage() {
   const { data: skill, isLoading: isLoadingSkill, isFetching: isFetchingSkill, error: skillError } = useSkillDetail(qns, qslug, detailQueriesEnabled)
   const skillReady = detailQueriesEnabled && Boolean(skill) && !isLoadingSkill && !isFetchingSkill && !skillError
   const { data: versions } = useSkillVersions(qns, qslug, skillReady)
+  const isSlarkBoundNamespace = namespace.startsWith('slark-')
+  const promotionQueryAllowed = skillReady && Boolean(user) && namespace !== 'global'
+    && Boolean(skill?.canManageLifecycle || skill?.canSubmitPromotion || isPromotionAdmin)
+  const { data: promotionTargets, isLoading: isLoadingPromotionTargets } = usePromotionSourceTargets(
+    skill?.id ?? 0,
+    promotionQueryAllowed,
+  )
+  const isLegacyNonSlarkPromotion = promotionQueryAllowed
+    && !isSlarkBoundNamespace
+    && !isLoadingPromotionTargets
+    && !promotionTargets?.sourceScopeKind
   const { data: promotionState, isLoading: isLoadingPromotionState, error: promotionStateError } = usePromotionSourceState(
     skill?.id ?? 0,
-    skillReady && Boolean(user) && namespace !== 'global' && Boolean(skill?.canManageLifecycle || skill?.canSubmitPromotion || isPromotionAdmin),
-  )
-  const { data: promotionTargets } = usePromotionSourceTargets(
-    skill?.id ?? 0,
-    skillReady && Boolean(user) && namespace !== 'global' && Boolean(skill?.canManageLifecycle || skill?.canSubmitPromotion || isPromotionAdmin),
+    isLegacyNonSlarkPromotion,
   )
   const hasTieredPromotionTargets = Boolean(promotionTargets && promotionTargets.targets.length > 0)
   const tieredPromotableVersions = filterPromotableVersions(versions, promotionTargets?.sourceScopeKind)
   const { data: revocationHistory, isLoading: isLoadingRevocationHistory, error: revocationHistoryError } = usePromotionRevocationHistory(
     skill?.id ?? 0,
-    skillReady && Boolean(user) && namespace !== 'global' && Boolean(skill?.canManageLifecycle || skill?.canSubmitPromotion || isPromotionAdmin),
+    isLegacyNonSlarkPromotion,
   )
   const pendingRevocation = revocationHistory?.find((request) => request.status === 'PENDING')
   const headlineVersion = skill ? getHeadlineVersion(skill) : null
@@ -1283,9 +1290,11 @@ export function SkillDetailPage() {
 
           <div className="h-px bg-border/40" />
 
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">{t('skillDetail.namespaceLabel')}</div>
-            <NamespaceBadge type="GLOBAL" name={namespace} />
+          <div className="flex items-start justify-between gap-3">
+            <div className="shrink-0 whitespace-nowrap text-sm text-muted-foreground">{t('skillDetail.namespaceLabel')}</div>
+            <div className="min-w-0 max-w-[180px] overflow-hidden">
+              <NamespaceBadge type="GLOBAL" name={namespace} className="max-w-full truncate" />
+            </div>
           </div>
 
           <div className="h-px bg-border/40" />
