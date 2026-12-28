@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
@@ -101,7 +101,7 @@ export function InjectToAgentDialog({
   const [busyItemKey, setBusyItemKey] = useState<string | null>(null)
   const [lastResults, setLastResults] = useState<SlarkAgentLifecycleItemResult[] | null>(null)
 
-  const refreshAgents = async () => {
+  const refreshAgents = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
     try {
@@ -119,7 +119,7 @@ export function InjectToAgentDialog({
     } finally {
       setLoading(false)
     }
-  }
+  }, [skillId, versionId, t])
 
   useEffect(() => {
     if (!open) {
@@ -128,7 +128,7 @@ export function InjectToAgentDialog({
     setSearchQuery('')
     setLastResults(null)
     void refreshAgents()
-  }, [open, skillId, versionId])
+  }, [open, refreshAgents])
 
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
