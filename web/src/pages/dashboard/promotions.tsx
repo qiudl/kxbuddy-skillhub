@@ -468,6 +468,21 @@ function PromotionHistoryTable({
   )
 }
 
+function resolveInitialPromotionQueueScope(): PromotionQueueScope {
+  if (typeof window === 'undefined') {
+    return { kind: 'all' }
+  }
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('mine') === 'true') {
+    return { kind: 'mine' }
+  }
+  const rawNsId = params.get('targetNamespaceId')
+  if (rawNsId && /^[1-9][0-9]*$/.test(rawNsId)) {
+    return { kind: 'namespace', namespaceId: Number(rawNsId) }
+  }
+  return { kind: 'all' }
+}
+
 /**
  * Dashboard page for namespace promotion requests.
  */
@@ -478,7 +493,7 @@ export function PromotionsPage() {
     () => (myNamespaces ?? []).filter((ns) => ns.currentUserRole === 'OWNER' || ns.currentUserRole === 'ADMIN'),
     [myNamespaces],
   )
-  const [scope, setScope] = useState<PromotionQueueScope>({ kind: 'all' })
+  const [scope, setScope] = useState<PromotionQueueScope>(resolveInitialPromotionQueueScope)
   const [pages, setPages] = useState<Record<PromotionStatus, number>>({
     PENDING: 0,
     APPROVED: 0,

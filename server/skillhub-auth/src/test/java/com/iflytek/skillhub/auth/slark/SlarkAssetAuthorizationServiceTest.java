@@ -369,4 +369,36 @@ class SlarkAssetAuthorizationServiceTest {
         assertThat(version.getStatus()).isEqualTo(SkillVersionStatus.DRAFT);
         verify(versions, never()).save(any()); verify(tasks, never()).save(any()); verifyNoInteractions(events);
     }
+
+    @Test void readOperationEnforcesActivationAndScopeMembershipWithoutNativeFallback() {
+        // PREPARED bound namespace refuses READ (fail-closed)
+        scope("project", "project", "member", false, "PREPARED");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, "local")).contains(false);
+        assertThat(service.boundScopeKind(10L)).contains("project");
+
+        // ACTIVE project allows active member/admin/owner to READ
+        scope("project", "project", "member", false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, "local")).contains(true);
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, null, "local")).contains(true);
+        // Anonymous user cannot READ non-public bound scope
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, null)).contains(false);
+
+        // ACTIVE organization allows active member to READ
+        scope("organization", "org-1", "member", false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, "local")).contains(true);
+
+        // ACTIVE personal allows only owner; non-owner rejected 403 by live authority
+        scope("personal", "subject", null, false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, "local")).contains(true);
+        scope("personal", "other-user", null, false, "ACTIVE");
+        responseStatus.set(403);
+        assertThatThrownBy(() -> service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, "local"))
+                .isInstanceOfSatisfying(SlarkAssetAuthorizationFailure.class, e -> assertThat(e.statusCode()).isEqualTo(403));
+        responseStatus.set(200);
+
+        // ACTIVE public allows both anonymous and signed-in READ
+        scope("public", "public", null, false, "ACTIVE");
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, null)).contains(true);
+        assertThat(service.can(SlarkAssetAuthorization.Operation.READ, 10L, 20L, "local")).contains(true);
+    }
 }

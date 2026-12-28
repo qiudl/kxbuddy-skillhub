@@ -1518,6 +1518,101 @@ class SkillQueryServiceTest {
                 result.getContent().stream().map(SkillVersion::getVersion).toList());
     }
 
+    @Test
+    void slarkBoundProjectNamespaceAllowsMemberReadAndAdminPromotionWithEmptyNativeRoles() throws Exception {
+        com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization slarkAuth =
+                mock(com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization.class);
+        SkillQueryService boundService = new SkillQueryService(
+                namespaceRepository,
+                skillRepository,
+                skillVersionRepository,
+                skillFileRepository,
+                skillTagRepository,
+                objectStorageService,
+                visibilityChecker,
+                promotionRequestRepository,
+                reviewTaskRepository,
+                skillSlugResolutionService,
+                skillLifecycleProjectionService,
+                userAccountRepository,
+                slarkAuth
+        );
+
+        Namespace namespace = new Namespace("slark-proj", "Slark Project", "owner-1");
+        setId(namespace, 50L);
+        namespace.setStatus(NamespaceStatus.ACTIVE);
+        Skill skill = new Skill(50L, "demo-skill", "other-owner", SkillVisibility.NAMESPACE_ONLY);
+        setId(skill, 60L);
+        skill.setStatus(SkillStatus.ACTIVE);
+        skill.setLatestVersionId(70L);
+
+        SkillVersion published = new SkillVersion(60L, "1.0.0", "other-owner");
+        setId(published, 70L);
+        published.setStatus(SkillVersionStatus.PUBLISHED);
+
+        when(namespaceRepository.findBySlug("slark-proj")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(50L, "demo-skill")).thenReturn(List.of(skill));
+        when(skillVersionRepository.findById(70L)).thenReturn(Optional.of(published));
+        when(skillVersionRepository.findBySkillId(60L)).thenReturn(List.of(published));
+        when(slarkAuth.boundScopeKind(50L)).thenReturn(Optional.of("project"));
+        when(slarkAuth.can(com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization.Operation.READ, 50L, 60L, "proj-admin"))
+                .thenReturn(Optional.of(true));
+        when(slarkAuth.can(com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization.Operation.CREATE, 50L, 60L, "proj-admin"))
+                .thenReturn(Optional.of(true));
+
+        // Empty native userNsRoles must still succeed via Slark live authority
+        SkillQueryService.SkillDetailDTO detail = boundService.getSkillDetail("slark-proj", "demo-skill", "proj-admin", Map.of());
+        assertEquals("demo-skill", detail.slug());
+        assertTrue(detail.canSubmitPromotion());
+
+        Page<SkillVersion> versions = boundService.listVersions("slark-proj", "demo-skill", "proj-admin", Map.of(), PageRequest.of(0, 10));
+        assertEquals(List.of("1.0.0"), versions.getContent().stream().map(SkillVersion::getVersion).toList());
+    }
+
+    @Test
+    void slarkBoundPersonalUploadedSkillAllowsOwnerPromotionButton() throws Exception {
+        com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization slarkAuth =
+                mock(com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization.class);
+        SkillQueryService boundService = new SkillQueryService(
+                namespaceRepository,
+                skillRepository,
+                skillVersionRepository,
+                skillFileRepository,
+                skillTagRepository,
+                objectStorageService,
+                visibilityChecker,
+                promotionRequestRepository,
+                reviewTaskRepository,
+                skillSlugResolutionService,
+                skillLifecycleProjectionService,
+                userAccountRepository,
+                slarkAuth
+        );
+
+        Namespace namespace = new Namespace("slark-personal", "Personal", "member-1");
+        setId(namespace, 51L);
+        namespace.setStatus(NamespaceStatus.ACTIVE);
+        Skill skill = new Skill(51L, "personal-skill", "member-1", SkillVisibility.PRIVATE);
+        setId(skill, 61L);
+        skill.setStatus(SkillStatus.ACTIVE);
+
+        SkillVersion uploaded = new SkillVersion(61L, "1.0.0", "member-1");
+        setId(uploaded, 71L);
+        uploaded.setStatus(SkillVersionStatus.UPLOADED);
+
+        when(namespaceRepository.findBySlug("slark-personal")).thenReturn(Optional.of(namespace));
+        when(skillRepository.findByNamespaceIdAndSlug(51L, "personal-skill")).thenReturn(List.of(skill));
+        when(skillVersionRepository.findBySkillId(61L)).thenReturn(List.of(uploaded));
+        when(slarkAuth.boundScopeKind(51L)).thenReturn(Optional.of("personal"));
+        when(slarkAuth.can(com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization.Operation.READ, 51L, 61L, "member-1"))
+                .thenReturn(Optional.of(true));
+        when(slarkAuth.can(com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization.Operation.CREATE, 51L, 61L, "member-1"))
+                .thenReturn(Optional.of(true));
+
+        SkillQueryService.SkillDetailDTO detail = boundService.getSkillDetail("slark-personal", "personal-skill", "member-1", Map.of());
+        assertTrue(detail.canSubmitPromotion());
+    }
+
     private void setId(Object entity, Long id) throws Exception {
         Field idField = entity.getClass().getDeclaredField("id");
         idField.setAccessible(true);

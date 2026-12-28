@@ -39,16 +39,31 @@ public class SlarkAssetAuthorizationService implements SlarkAssetAuthorization {
         this.users = users; this.identities = identities; this.clients = clients;
     }
 
+    @Override public Optional<String> boundScopeKind(Long namespaceId) {
+        if (namespaceId == null) return Optional.empty();
+        try {
+            return bindings.findByNamespaceId(namespaceId).map(SlarkNamespaceBinding::scopeKind);
+        } catch (Exception unavailable) {
+            throw SlarkAssetAuthorizationFailure.unavailable();
+        }
+    }
+
     @Override public Optional<Boolean> can(Operation operation, Long namespaceId, Long skillId, String expectedLocalUserId) {
         try {
             var binding = bindings.findByNamespaceId(namespaceId);
             if (binding.isEmpty()) return Optional.empty();
             if (operation == null) return Optional.of(false);
-            // Eligibility must not expose staged review content before activation.
-            if (operation == Operation.READ_REVIEW && "PREPARED".equals(binding.get().provisionState())) return Optional.of(false);
+            // Eligibility must not expose staged content before activation.
+            if ((operation == Operation.READ_REVIEW || operation == Operation.READ)
+                    && !"ACTIVE".equals(binding.get().provisionState())) {
+                return Optional.of(false);
+            }
             if (operation == Operation.SUBMIT && (skillId == null || expectedLocalUserId == null)) return Optional.of(false);
             if (skillId != null && skills.findById(skillId).filter(s -> namespaceId.equals(s.getNamespaceId())).isEmpty())
                 return Optional.of(false);
+            if (operation == Operation.READ && expectedLocalUserId == null) {
+                return Optional.of("public".equals(binding.get().scopeKind()));
+            }
             var actor = resolve(binding.get(), expectedLocalUserId);
             var facts = actor.facts();
             if (facts.scope().scopeKind().equals("personal"))
@@ -57,6 +72,10 @@ public class SlarkAssetAuthorizationService implements SlarkAssetAuthorization {
             return Optional.of(switch (operation) {
                 case CREATE, SUBMIT, REVIEW -> tierAdmin;
                 case READ_REVIEW -> tierAdmin || (skillId != null && maintainers.isActive(namespaceId, skillId, facts.subject(), actor.localUserId()));
+                case READ -> "public".equals(facts.scope().scopeKind())
+                        || "owner".equals(facts.membershipRole())
+                        || "admin".equals(facts.membershipRole())
+                        || "member".equals(facts.membershipRole());
             });
         } catch (SlarkAssetAuthorizationFailure failure) { throw failure; }
         catch (Exception unavailable) { throw SlarkAssetAuthorizationFailure.unavailable(); }

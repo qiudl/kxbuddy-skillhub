@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,6 +46,9 @@ class CliRestrictedReadAuthorizationIntegrationTest {
     @Autowired SkillRepository skillRepository;
     @Autowired SkillVersionRepository skillVersionRepository;
     @Autowired SkillSearchDocumentJpaRepository skillSearchDocumentRepository;
+    // H2 test profile disables Flyway migrations (slark_namespace_binding is PostgreSQL-only);
+    // Slark JDBC authorization and database failures are covered by dedicated PG16 suites.
+    @MockBean com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository slarkBindings;
 
     private String namespaceSlug;
     private String skillSlug;
