@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit;
 public class SlarkBridgeClient {
     private final SlarkBridgeSettings settings;
     private final ObjectMapper json;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+    private final HttpClient http = HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NEVER).build();
     public SlarkBridgeClient(SlarkBridgeSettings settings, ObjectMapper json) { this.settings = settings; this.json = json; }
     public record Grant(String subject, int authVersion, String bridgeSessionId, String displayName,

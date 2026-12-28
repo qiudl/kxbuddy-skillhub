@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight } from 'lucide-react'
+import { useAuth } from '@/features/auth/use-auth'
 import { useMyNamespaces } from '@/features/namespace/use-my-namespaces'
 import { getPromotionScopeLabelKey } from '@/features/promotion/promotion-scope'
 import { useApprovePromotion, usePromotionList, useRejectPromotion } from '@/features/promotion/use-promotion-list'
@@ -468,19 +469,22 @@ function PromotionHistoryTable({
   )
 }
 
-function resolveInitialPromotionQueueScope(): PromotionQueueScope {
+function resolveInitialPromotionQueueScope(isPlatformPromotionAdmin: boolean): {
+  scope: PromotionQueueScope
+  explicit: boolean
+} {
   if (typeof window === 'undefined') {
-    return { kind: 'all' }
+    return { scope: isPlatformPromotionAdmin ? { kind: 'all' } : { kind: 'mine' }, explicit: false }
   }
   const params = new URLSearchParams(window.location.search)
   if (params.get('mine') === 'true') {
-    return { kind: 'mine' }
+    return { scope: { kind: 'mine' }, explicit: true }
   }
   const rawNsId = params.get('targetNamespaceId')
   if (rawNsId && /^[1-9][0-9]*$/.test(rawNsId)) {
-    return { kind: 'namespace', namespaceId: Number(rawNsId) }
+    return { scope: { kind: 'namespace', namespaceId: Number(rawNsId) }, explicit: true }
   }
-  return { kind: 'all' }
+  return { scope: isPlatformPromotionAdmin ? { kind: 'all' } : { kind: 'mine' }, explicit: false }
 }
 
 /**
@@ -488,12 +492,41 @@ function resolveInitialPromotionQueueScope(): PromotionQueueScope {
  */
 export function PromotionsPage() {
   const { t } = useTranslation()
+  const { hasRole } = useAuth()
+  const isPlatformPromotionAdmin = hasRole('SKILL_ADMIN') || hasRole('SUPER_ADMIN')
   const { data: myNamespaces } = useMyNamespaces()
   const managedNamespaces = useMemo(
-    () => (myNamespaces ?? []).filter((ns) => ns.currentUserRole === 'OWNER' || ns.currentUserRole === 'ADMIN'),
+    () =>
+      (myNamespaces ?? []).filter(
+        (ns) =>
+          (ns.currentUserRole === 'OWNER' || ns.currentUserRole === 'ADMIN') &&
+          !ns.slug.startsWith('personal-'),
+      ),
     [myNamespaces],
   )
-  const [scope, setScope] = useState<PromotionQueueScope>(resolveInitialPromotionQueueScope)
+  const initialQueue = useMemo(
+    () => resolveInitialPromotionQueueScope(isPlatformPromotionAdmin),
+    [isPlatformPromotionAdmin],
+  )
+  const [scope, setScope] = useState<PromotionQueueScope>(initialQueue.scope)
+  const userSelectedScopeRef = useRef(initialQueue.explicit)
+
+  useEffect(() => {
+    if (userSelectedScopeRef.current) {
+      return
+    }
+    if (isPlatformPromotionAdmin) {
+      setScope({ kind: 'all' })
+      return
+    }
+    const preferredReviewNamespace =
+      managedNamespaces.find((ns) => ns.currentUserRole === 'ADMIN') ?? managedNamespaces[0]
+    if (preferredReviewNamespace) {
+      setScope({ kind: 'namespace', namespaceId: preferredReviewNamespace.id })
+    } else {
+      setScope({ kind: 'mine' })
+    }
+  }, [isPlatformPromotionAdmin, managedNamespaces])
   const [pages, setPages] = useState<Record<PromotionStatus, number>>({
     PENDING: 0,
     APPROVED: 0,
@@ -516,6 +549,7 @@ export function PromotionsPage() {
   }
 
   function changeScope(nextScope: PromotionQueueScope) {
+    userSelectedScopeRef.current = true
     setScope(nextScope)
     setPages({ PENDING: 0, APPROVED: 0, REJECTED: 0 })
   }
@@ -524,14 +558,16 @@ export function PromotionsPage() {
     <div className="space-y-8 animate-fade-up">
       <DashboardPageHeader title={t('promotions.title')} subtitle={t('promotions.subtitle')} />
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('promotions.queueScopeLabel')}>
-        <Button
-          type="button"
-          size="sm"
-          variant={scope.kind === 'all' ? 'default' : 'outline'}
-          onClick={() => changeScope({ kind: 'all' })}
-        >
-          {t('promotions.scopeAllQueue')}
-        </Button>
+        {isPlatformPromotionAdmin ? (
+          <Button
+            type="button"
+            size="sm"
+            variant={scope.kind === 'all' ? 'default' : 'outline'}
+            onClick={() => changeScope({ kind: 'all' })}
+          >
+            {t('promotions.scopeAllQueue')}
+          </Button>
+        ) : null}
         {managedNamespaces.map((ns) => {
           const active = scope.kind === 'namespace' && scope.namespaceId === ns.id
           return (

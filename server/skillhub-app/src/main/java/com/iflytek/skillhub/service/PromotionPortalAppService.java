@@ -4,6 +4,7 @@ import com.iflytek.skillhub.auth.rbac.RbacService;
 import com.iflytek.skillhub.domain.audit.AuditDetail;
 import com.iflytek.skillhub.domain.audit.AuditLogService;
 import com.iflytek.skillhub.domain.namespace.NamespaceRole;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBinding;
 import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository;
 import com.iflytek.skillhub.domain.review.PromotionRequest;
 import com.iflytek.skillhub.domain.review.PromotionRequestRepository;
@@ -19,6 +20,8 @@ import com.iflytek.skillhub.dto.PageResponse;
 import com.iflytek.skillhub.dto.PromotionResponseDto;
 import com.iflytek.skillhub.observability.RequestIdAccessor;
 import com.iflytek.skillhub.repository.GovernanceQueryRepository;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -169,9 +172,13 @@ public class PromotionPortalAppService {
         } else if (targetNamespaceId != null) {
             requireTargetPromotionReviewer(targetNamespaceId, userId);
             requests = findTargetPromotionRequests(targetNamespaceId, reviewStatus, page, size, sortBy, sortDirection);
-        } else {
-            requirePromotionAdmin(userId);
+        } else if (isPromotionAdmin(userId)) {
             requests = findPromotionRequests(reviewStatus, page, size, sortBy, sortDirection);
+        } else {
+            List<Long> authorizedTargets = resolveAuthorizedSlarkPromotionTargets(reviewStatus, userId);
+            requests = authorizedTargets.isEmpty()
+                    ? Page.empty(PageRequest.of(page, size))
+                    : findTargetPromotionRequestsIn(authorizedTargets, reviewStatus, page, size, sortBy, sortDirection);
         }
         return PageResponse.from(new PageImpl<>(
                 governanceQueryRepository.getPromotionResponses(requests.getContent()),
@@ -204,9 +211,14 @@ public class PromotionPortalAppService {
             requireTargetPromotionReviewer(targetNamespaceId, userId);
             requests = promotionRequestRepository.findByTargetNamespaceIdAndStatus(
                     targetNamespaceId, ReviewTaskStatus.PENDING, pageable);
-        } else {
-            requirePromotionAdmin(userId);
+        } else if (isPromotionAdmin(userId)) {
             requests = promotionRequestRepository.findByStatus(ReviewTaskStatus.PENDING, pageable);
+        } else {
+            List<Long> authorizedTargets = resolveAuthorizedSlarkPromotionTargets(ReviewTaskStatus.PENDING, userId);
+            requests = authorizedTargets.isEmpty()
+                    ? Page.empty(pageable)
+                    : promotionRequestRepository.findByTargetNamespaceIdInAndStatus(
+                            authorizedTargets, ReviewTaskStatus.PENDING, pageable);
         }
         return PageResponse.from(new PageImpl<>(
                 governanceQueryRepository.getPromotionResponses(requests.getContent()),
@@ -390,9 +402,84 @@ public class PromotionPortalAppService {
         }
     }
 
-    private void requirePromotionAdmin(String userId) {
+    private Page<PromotionRequest> findTargetPromotionRequestsIn(List<Long> targetNamespaceIds,
+                                                                 ReviewTaskStatus status,
+                                                                 int page,
+                                                                 int size,
+                                                                 String sortBy,
+                                                                 String sortDirection) {
+        if (status == ReviewTaskStatus.PENDING) {
+            if (sortBy != null || sortDirection != null) {
+                throw new DomainBadRequestException("promotion.sort.pending_unsupported");
+            }
+            return promotionRequestRepository.findByTargetNamespaceIdInAndStatus(
+                    targetNamespaceIds,
+                    status,
+                    PageRequest.of(
+                            page,
+                            size,
+                            Sort.by(
+                                    new Sort.Order(Sort.Direction.DESC, "submittedAt"),
+                                    new Sort.Order(Sort.Direction.DESC, "id")
+                            )
+                    )
+            );
+        }
+        if (sortBy != null && (sortBy.isBlank() || !"reviewedAt".equals(sortBy))) {
+            throw new DomainBadRequestException("promotion.sort.field.invalid", sortBy);
+        }
+        Sort.Direction direction = parsePromotionSortDirection(sortDirection);
+        Pageable pageable = PageRequest.of(page, size);
+        if (direction == Sort.Direction.ASC) {
+            return promotionRequestRepository.findHistoryByTargetNamespaceIdInAndStatusOrderByReviewedAtAsc(
+                    targetNamespaceIds, status, pageable);
+        }
+        return promotionRequestRepository.findHistoryByTargetNamespaceIdInAndStatusOrderByReviewedAtDesc(
+                targetNamespaceIds, status, pageable);
+    }
+
+    private List<Long> resolveAuthorizedSlarkPromotionTargets(ReviewTaskStatus status, String userId) {
+        if (slarkBindings == null || slarkAuthorization == null) {
+            throw new DomainForbiddenException("promotion.no_permission");
+        }
+        List<SlarkNamespaceBinding> activeBindings = slarkBindings.findAllActive();
+        if (activeBindings.isEmpty()) {
+            throw new DomainForbiddenException("promotion.no_permission");
+        }
+        List<Long> reviewableBindings = new ArrayList<>();
+        for (SlarkNamespaceBinding binding : activeBindings) {
+            if ("personal".equals(binding.scopeKind())) {
+                continue;
+            }
+            long nsId;
+            try {
+                nsId = Long.parseLong(binding.namespaceId());
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            try {
+                if (slarkAuthorization.can(SlarkAssetAuthorization.Operation.REVIEW, nsId, null, userId)
+                        .filter(Boolean::booleanValue)
+                        .isPresent()) {
+                    reviewableBindings.add(nsId);
+                }
+            } catch (RuntimeException ignored) {
+                // Skip unauthorized scopes
+            }
+        }
+        if (reviewableBindings.isEmpty()) {
+            throw new DomainForbiddenException("promotion.no_permission");
+        }
+        return reviewableBindings;
+    }
+
+    private boolean isPromotionAdmin(String userId) {
         Set<String> platformRoles = platformRoles(userId);
-        if (!platformRoles.contains("SKILL_ADMIN") && !platformRoles.contains("SUPER_ADMIN")) {
+        return platformRoles.contains("SKILL_ADMIN") || platformRoles.contains("SUPER_ADMIN");
+    }
+
+    private void requirePromotionAdmin(String userId) {
+        if (!isPromotionAdmin(userId)) {
             throw new DomainForbiddenException("promotion.no_permission");
         }
     }

@@ -166,10 +166,9 @@ const ReportsPage = createRoleProtectedRouteComponent(
   dashboardRouteOptions,
 )
 const ReviewDetailPage = createLazyRouteComponent(() => import('@/pages/dashboard/review-detail'), 'ReviewDetailPage', dashboardRouteOptions)
-const PromotionsPage = createRoleProtectedRouteComponent(
+const PromotionsPage = createLazyRouteComponent(
   () => import('@/pages/dashboard/promotions'),
   'PromotionsPage',
-  ['SKILL_ADMIN', 'SUPER_ADMIN'],
   dashboardRouteOptions,
 )
 const MyStarsPage = createLazyRouteComponent(() => import('@/pages/dashboard/stars'), 'MyStarsPage', dashboardRouteOptions)

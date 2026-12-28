@@ -9,7 +9,10 @@ import com.iflytek.skillhub.domain.namespace.NamespaceRole;
 import com.iflytek.skillhub.domain.namespace.NamespaceService;
 import com.iflytek.skillhub.domain.namespace.NamespaceStatus;
 import com.iflytek.skillhub.domain.namespace.NamespaceType;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBinding;
+import com.iflytek.skillhub.domain.namespace.SlarkNamespaceBindingRepository;
 import com.iflytek.skillhub.domain.shared.exception.DomainForbiddenException;
+import com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization;
 import com.iflytek.skillhub.domain.user.UserAccount;
 import com.iflytek.skillhub.domain.user.UserAccountRepository;
 import com.iflytek.skillhub.dto.MemberResponse;
@@ -17,11 +20,13 @@ import com.iflytek.skillhub.dto.MyNamespaceResponse;
 import com.iflytek.skillhub.dto.NamespaceResponse;
 import com.iflytek.skillhub.dto.PageResponse;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -41,17 +46,33 @@ public class NamespacePortalQueryAppService {
     private final NamespaceMemberService namespaceMemberService;
     private final NamespaceAccessPolicy namespaceAccessPolicy;
     private final UserAccountRepository userAccountRepository;
+    private final SlarkNamespaceBindingRepository slarkNamespaceBindingRepository;
+    private final SlarkAssetAuthorization slarkAssetAuthorization;
 
     public NamespacePortalQueryAppService(NamespaceRepository namespaceRepository,
                                           NamespaceService namespaceService,
                                           NamespaceMemberService namespaceMemberService,
                                           NamespaceAccessPolicy namespaceAccessPolicy,
                                           UserAccountRepository userAccountRepository) {
+        this(namespaceRepository, namespaceService, namespaceMemberService, namespaceAccessPolicy,
+                userAccountRepository, null, null);
+    }
+
+    @Autowired
+    public NamespacePortalQueryAppService(NamespaceRepository namespaceRepository,
+                                          NamespaceService namespaceService,
+                                          NamespaceMemberService namespaceMemberService,
+                                          NamespaceAccessPolicy namespaceAccessPolicy,
+                                          UserAccountRepository userAccountRepository,
+                                          @Autowired(required = false) SlarkNamespaceBindingRepository slarkNamespaceBindingRepository,
+                                          @Autowired(required = false) SlarkAssetAuthorization slarkAssetAuthorization) {
         this.namespaceRepository = namespaceRepository;
         this.namespaceService = namespaceService;
         this.namespaceMemberService = namespaceMemberService;
         this.namespaceAccessPolicy = namespaceAccessPolicy;
         this.userAccountRepository = userAccountRepository;
+        this.slarkNamespaceBindingRepository = slarkNamespaceBindingRepository;
+        this.slarkAssetAuthorization = slarkAssetAuthorization;
     }
 
     @Transactional(readOnly = true)
@@ -92,7 +113,14 @@ public class NamespacePortalQueryAppService {
     @Transactional(readOnly = true)
     public List<MyNamespaceResponse> listMyNamespaces(Map<Long, NamespaceRole> userNamespaceRoles,
                                                       Set<String> platformRoles) {
-        Map<Long, NamespaceRole> namespaceRoles = userNamespaceRoles != null ? userNamespaceRoles : Map.of();
+        return listMyNamespaces(null, userNamespaceRoles, platformRoles);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MyNamespaceResponse> listMyNamespaces(String userId,
+                                                      Map<Long, NamespaceRole> userNamespaceRoles,
+                                                      Set<String> platformRoles) {
+        Map<Long, NamespaceRole> namespaceRoles = resolveEffectiveNamespaceRoles(userId, userNamespaceRoles);
         if (namespaceRoles.isEmpty()) {
             return List.of();
         }
@@ -107,7 +135,15 @@ public class NamespacePortalQueryAppService {
     public PageResponse<MyNamespaceResponse> listMyNamespacesPage(Pageable pageable,
                                                                   Map<Long, NamespaceRole> userNamespaceRoles,
                                                                   Set<String> platformRoles) {
-        Map<Long, NamespaceRole> namespaceRoles = userNamespaceRoles != null ? userNamespaceRoles : Map.of();
+        return listMyNamespacesPage(pageable, null, userNamespaceRoles, platformRoles);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<MyNamespaceResponse> listMyNamespacesPage(Pageable pageable,
+                                                                  String userId,
+                                                                  Map<Long, NamespaceRole> userNamespaceRoles,
+                                                                  Set<String> platformRoles) {
+        Map<Long, NamespaceRole> namespaceRoles = resolveEffectiveNamespaceRoles(userId, userNamespaceRoles);
         if (namespaceRoles.isEmpty()) {
             Page<MyNamespaceResponse> empty = new PageImpl<>(List.of(), pageable, 0);
             return PageResponse.from(empty);
@@ -121,6 +157,46 @@ public class NamespacePortalQueryAppService {
                 .findByIdIn(namespaceRoles.keySet().stream().toList(), sortedPageable)
                 .map(namespace -> toMyNamespaceResponse(namespace, namespaceRoles.get(namespace.getId())));
         return PageResponse.from(page);
+    }
+
+    private Map<Long, NamespaceRole> resolveEffectiveNamespaceRoles(String userId,
+                                                                    Map<Long, NamespaceRole> userNamespaceRoles) {
+        Map<Long, NamespaceRole> merged = new LinkedHashMap<>();
+        if (userNamespaceRoles != null) {
+            merged.putAll(userNamespaceRoles);
+        }
+        if (userId == null || userId.isBlank()
+                || slarkNamespaceBindingRepository == null
+                || slarkAssetAuthorization == null) {
+            return merged;
+        }
+        List<SlarkNamespaceBinding> activeBindings = slarkNamespaceBindingRepository.findAllActive();
+        for (SlarkNamespaceBinding binding : activeBindings) {
+            long nsId;
+            try {
+                nsId = Long.parseLong(binding.namespaceId());
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            try {
+                var canManage = slarkAssetAuthorization.can(
+                        SlarkAssetAuthorization.Operation.CREATE, nsId, null, userId);
+                if (canManage.filter(Boolean::booleanValue).isPresent()) {
+                    merged.put(nsId, "personal".equals(binding.scopeKind())
+                            ? NamespaceRole.OWNER
+                            : NamespaceRole.ADMIN);
+                    continue;
+                }
+                var canRead = slarkAssetAuthorization.can(
+                        SlarkAssetAuthorization.Operation.READ, nsId, null, userId);
+                if (canRead.filter(Boolean::booleanValue).isPresent()) {
+                    merged.put(nsId, NamespaceRole.MEMBER);
+                }
+            } catch (RuntimeException ignored) {
+                // Non-member or unauthorized scope (e.g. another user's personal namespace) is skipped.
+            }
+        }
+        return merged;
     }
 
     @Transactional(readOnly = true)

@@ -102,7 +102,7 @@ export function PromoteSkillDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-label={t('promotions.dialogTitle')} className="sm:max-w-lg">
+      <DialogContent aria-label={t('promotions.dialogTitle')} className="overflow-x-hidden sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ArrowUpCircle className="h-5 w-5 text-primary" />
@@ -176,21 +176,21 @@ export function PromoteSkillDialog({
                           : 'border-border/70 bg-background hover:border-border hover:bg-accent/50',
                     )}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate text-sm font-semibold text-foreground">{target.targetDisplayName}</span>
                           {tierKey && (
-                            <span className="rounded-full border border-border/70 bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            <span className="shrink-0 rounded-full border border-border/70 bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                               {t(tierKey)}
                             </span>
                           )}
                         </div>
-                        <p className="truncate text-xs text-muted-foreground">@{target.targetNamespaceSlug}</p>
+                        <p className="mt-0.5 break-all text-xs text-muted-foreground">@{target.targetNamespaceSlug}</p>
                       </div>
                       <span
                         className={cn(
-                          'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium',
+                          'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium',
                           isPending
                             ? 'bg-secondary text-muted-foreground'
                             : target.state === 'UPDATE'
