@@ -8,7 +8,7 @@ import java.util.Optional;
  * personal=owner only, project/organization=owner|admin only, public=platformAdmin only.
  * Empty means a native namespace; a failure must never be converted to native-role fallback. */
 public interface SlarkAssetAuthorization {
-    enum Operation { CREATE, SUBMIT, REVIEW, READ_REVIEW }
+    enum Operation { CREATE, SUBMIT, REVIEW, READ_REVIEW, READ }
     enum PromotionAction { SUBMIT, REVIEW, REVOKE }
 
     record PromotionCheckResult(
@@ -39,6 +39,11 @@ public interface SlarkAssetAuthorization {
             Long sourceNamespaceId,
             Long targetNamespaceId,
             String expectedLocalUserId) {
+        return Optional.empty();
+    }
+
+    /** Returns the bound Slark scope kind ("personal"|"project"|"organization"|"public") when bound, or empty if native. */
+    default Optional<String> boundScopeKind(Long namespaceId) {
         return Optional.empty();
     }
 

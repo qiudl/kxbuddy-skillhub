@@ -18,6 +18,8 @@ import com.github.difflib.DiffUtils;
 import com.github.difflib.patch.AbstractDelta;
 import com.github.difflib.patch.Chunk;
 import com.github.difflib.patch.Patch;
+import com.iflytek.skillhub.domain.skill.SlarkAssetAuthorization;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -62,6 +64,7 @@ public class SkillQueryService {
     private final SkillSlugResolutionService skillSlugResolutionService;
     private final SkillLifecycleProjectionService skillLifecycleProjectionService;
     private final UserAccountRepository userAccountRepository;
+    private final SlarkAssetAuthorization slarkAssetAuthorization;
 
     public SkillQueryService(
             NamespaceRepository namespaceRepository,
@@ -76,6 +79,38 @@ public class SkillQueryService {
             SkillSlugResolutionService skillSlugResolutionService,
             SkillLifecycleProjectionService skillLifecycleProjectionService,
             UserAccountRepository userAccountRepository) {
+        this(
+                namespaceRepository,
+                skillRepository,
+                skillVersionRepository,
+                skillFileRepository,
+                skillTagRepository,
+                objectStorageService,
+                visibilityChecker,
+                promotionRequestRepository,
+                reviewTaskRepository,
+                skillSlugResolutionService,
+                skillLifecycleProjectionService,
+                userAccountRepository,
+                null
+        );
+    }
+
+    @Autowired
+    public SkillQueryService(
+            NamespaceRepository namespaceRepository,
+            SkillRepository skillRepository,
+            SkillVersionRepository skillVersionRepository,
+            SkillFileRepository skillFileRepository,
+            SkillTagRepository skillTagRepository,
+            ObjectStorageService objectStorageService,
+            VisibilityChecker visibilityChecker,
+            PromotionRequestRepository promotionRequestRepository,
+            ReviewTaskRepository reviewTaskRepository,
+            SkillSlugResolutionService skillSlugResolutionService,
+            SkillLifecycleProjectionService skillLifecycleProjectionService,
+            UserAccountRepository userAccountRepository,
+            @Autowired(required = false) SlarkAssetAuthorization slarkAssetAuthorization) {
         this.namespaceRepository = namespaceRepository;
         this.skillRepository = skillRepository;
         this.skillVersionRepository = skillVersionRepository;
@@ -88,6 +123,7 @@ public class SkillQueryService {
         this.skillSlugResolutionService = skillSlugResolutionService;
         this.skillLifecycleProjectionService = skillLifecycleProjectionService;
         this.userAccountRepository = userAccountRepository;
+        this.slarkAssetAuthorization = slarkAssetAuthorization;
     }
 
     public record SkillDetailDTO(
@@ -207,7 +243,7 @@ public class SkillQueryService {
             throw new DomainForbiddenException("error.namespace.archived", namespaceSlug);
         }
 
-        if (!visibilityChecker.canAccess(skill, currentUserId, userNsRoles)) {
+        if (!canAccessSkill(skill, currentUserId, userNsRoles, Set.of())) {
             throw new DomainForbiddenException("error.skill.access.denied", skillSlug);
         }
 
@@ -275,9 +311,14 @@ public class SkillQueryService {
         Namespace namespace = findNamespace(namespaceSlug);
         List<Skill> allSkills = skillRepository.findByNamespaceIdAndStatus(namespace.getId(), SkillStatus.ACTIVE);
 
-        // Filter by visibility
+        // Filter by visibility (evaluate Slark bound-namespace read once per namespace to avoid N+1 authority calls)
+        Optional<Boolean> boundRead = slarkAssetAuthorization != null
+                ? slarkAssetAuthorization.can(SlarkAssetAuthorization.Operation.READ, namespace.getId(), null, currentUserId)
+                : Optional.empty();
         List<Skill> accessibleSkills = allSkills.stream()
-                .filter(skill -> visibilityChecker.canAccess(skill, currentUserId, userNsRoles))
+                .filter(skill -> boundRead.isPresent()
+                        ? canAccessBoundSkill(skill, currentUserId, boundRead.get())
+                        : visibilityChecker.canAccess(skill, currentUserId, userNsRoles))
                 .collect(Collectors.toList());
 
         // Manual pagination
@@ -303,10 +344,15 @@ public class SkillQueryService {
             Pageable pageable) {
 
         Namespace namespace = findNamespace(namespaceSlug);
+        Optional<Boolean> boundRead = slarkAssetAuthorization != null
+                ? slarkAssetAuthorization.can(SlarkAssetAuthorization.Operation.READ, namespace.getId(), null, currentUserId)
+                : Optional.empty();
         List<Skill> accessibleSkills = skillRepository
                 .findByNamespaceIdAndStatus(namespace.getId(), SkillStatus.ACTIVE)
                 .stream()
-                .filter(skill -> visibilityChecker.canAccess(skill, currentUserId, userNsRoles))
+                .filter(skill -> boundRead.isPresent()
+                        ? canAccessBoundSkill(skill, currentUserId, boundRead.get())
+                        : visibilityChecker.canAccess(skill, currentUserId, userNsRoles))
                 .toList();
 
         Map<Long, SkillVersion> latestVersions = skillVersionRepository.findByIdIn(
@@ -900,14 +946,68 @@ public class SkillQueryService {
         if (skill.isHidden() && !canManageRestrictedSkill(skill, currentUserId, userNsRoles)) {
             throw new DomainForbiddenException("error.skill.access.denied", skill.getSlug());
         }
-        if (!visibilityChecker.canAccess(skill, currentUserId, userNsRoles, platformRoles)) {
+        if (!canAccessSkill(skill, currentUserId, userNsRoles, platformRoles)) {
             throw new DomainForbiddenException("error.skill.access.denied", skill.getSlug());
         }
+    }
+
+    private boolean canAccessSkill(
+            Skill skill,
+            String currentUserId,
+            Map<Long, NamespaceRole> userNsRoles,
+            Set<String> platformRoles) {
+        if (slarkAssetAuthorization != null) {
+            Optional<Boolean> boundRead = slarkAssetAuthorization.can(
+                    SlarkAssetAuthorization.Operation.READ,
+                    skill.getNamespaceId(),
+                    skill.getId(),
+                    currentUserId);
+            if (boundRead.isPresent()) {
+                return canAccessBoundSkill(skill, currentUserId, boundRead.get());
+            }
+        }
+        return visibilityChecker.canAccess(skill, currentUserId, userNsRoles, platformRoles);
+    }
+
+    private boolean canAccessBoundSkill(Skill skill, String currentUserId, boolean boundReadAllowed) {
+        if (!boundReadAllowed) {
+            return false;
+        }
+        if (skill.isHidden() || skill.getStatus() != SkillStatus.ACTIVE) {
+            return currentUserId != null
+                    && slarkAssetAuthorization != null
+                    && slarkAssetAuthorization.can(
+                            SlarkAssetAuthorization.Operation.CREATE,
+                            skill.getNamespaceId(),
+                            skill.getId(),
+                            currentUserId).orElse(false);
+        }
+        if (skill.getLatestVersionId() == null) {
+            return isOwner(skill, currentUserId)
+                    || (currentUserId != null
+                            && slarkAssetAuthorization != null
+                            && slarkAssetAuthorization.can(
+                                    SlarkAssetAuthorization.Operation.CREATE,
+                                    skill.getNamespaceId(),
+                                    skill.getId(),
+                                    currentUserId).orElse(false));
+        }
+        return true;
     }
 
     private boolean canManageRestrictedSkill(Skill skill, String currentUserId, Map<Long, NamespaceRole> userNsRoles) {
         if (currentUserId == null) {
             return false;
+        }
+        if (slarkAssetAuthorization != null) {
+            Optional<Boolean> boundManage = slarkAssetAuthorization.can(
+                    SlarkAssetAuthorization.Operation.CREATE,
+                    skill.getNamespaceId(),
+                    skill.getId(),
+                    currentUserId);
+            if (boundManage.isPresent()) {
+                return boundManage.get();
+            }
         }
         NamespaceRole role = userNsRoles.get(skill.getNamespaceId());
         return skill.getOwnerId().equals(currentUserId)
@@ -921,10 +1021,31 @@ public class SkillQueryService {
             SkillLifecycleProjectionService.VersionProjection publishedVersion,
             String currentUserId,
             Map<Long, NamespaceRole> userNsRoles) {
-        if (namespace.getType() == NamespaceType.GLOBAL) {
+        if (namespace.getStatus() != NamespaceStatus.ACTIVE || skill.getStatus() != SkillStatus.ACTIVE) {
             return false;
         }
-        if (namespace.getStatus() != NamespaceStatus.ACTIVE || skill.getStatus() != SkillStatus.ACTIVE) {
+        if (slarkAssetAuthorization != null) {
+            Optional<String> boundScope = slarkAssetAuthorization.boundScopeKind(namespace.getId());
+            if (boundScope.isPresent()) {
+                if (currentUserId == null || "public".equals(boundScope.get())) {
+                    return false;
+                }
+                boolean hasEligibleVersion = "personal".equals(boundScope.get())
+                        ? skillVersionRepository.findBySkillId(skill.getId()).stream()
+                                .anyMatch(v -> v.getStatus() == SkillVersionStatus.UPLOADED
+                                        || v.getStatus() == SkillVersionStatus.PUBLISHED)
+                        : publishedVersion != null && "PUBLISHED".equals(publishedVersion.status());
+                if (!hasEligibleVersion) {
+                    return false;
+                }
+                return slarkAssetAuthorization.can(
+                        SlarkAssetAuthorization.Operation.CREATE,
+                        namespace.getId(),
+                        skill.getId(),
+                        currentUserId).orElse(false);
+            }
+        }
+        if (namespace.getType() == NamespaceType.GLOBAL) {
             return false;
         }
         if (publishedVersion == null || !"PUBLISHED".equals(publishedVersion.status())) {
